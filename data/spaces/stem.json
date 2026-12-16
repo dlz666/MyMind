@@ -1,0 +1,634 @@
+{
+  "version": 2,
+  "viewport": {
+    "x": -4547.5,
+    "y": -658.7,
+    "zoom": 0.855
+  },
+  "goals": [
+    {
+      "id": "goal_transformer",
+      "name": "吃透 Transformer 底层",
+      "color": null,
+      "targetNodeIds": [
+        "n_transformer"
+      ],
+      "note": "从矩阵乘法与概率出发，完整理解并能独立实现 Transformer 核心模块"
+    },
+    {
+      "id": "goal_inference",
+      "name": "大模型高效推理入门",
+      "color": null,
+      "targetNodeIds": [
+        "n_kv_cache",
+        "n_flash_attn"
+      ],
+      "note": "理解解码瓶颈、显存带宽优化与注意力加速原理"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n_math",
+      "name": "数学基础",
+      "parentId": null,
+      "x": -5075.9,
+      "y": -351.4,
+      "radius": 248.08777565401937,
+      "color": null,
+      "level": 0,
+      "note": "CS 与 AI 的底层语言",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_linalg",
+      "name": "线性代数",
+      "parentId": "n_math",
+      "x": -111.52717409470071,
+      "y": 55.02717409470071,
+      "radius": 95.17245689653488,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_matmul",
+      "name": "矩阵乘法",
+      "parentId": "n_linalg",
+      "x": -38,
+      "y": 40,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "熟悉张量维度对齐、广播与批处理矩阵乘",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_svd",
+      "name": "特征值与 SVD",
+      "parentId": "n_linalg",
+      "x": 38,
+      "y": 8,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "低秩近似与主成分分析核心",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_proj",
+      "name": "向量投影与正交",
+      "parentId": "n_linalg",
+      "x": -26,
+      "y": -40,
+      "radius": 28,
+      "color": null,
+      "level": 1,
+      "note": "理解最小二乘与注意力内积几何意义",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_prob",
+      "name": "概率与信息论",
+      "parentId": "n_math",
+      "x": 111.47282590529929,
+      "y": -54.97282590529929,
+      "radius": 95.2268050859363,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_prob_base",
+      "name": "概率基础",
+      "parentId": "n_prob",
+      "x": -37,
+      "y": 41,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "条件概率、贝叶斯与常见分布",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_mean_var",
+      "name": "均值与方差",
+      "parentId": "n_prob",
+      "x": 37,
+      "y": 3,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "缩放点积方差分析与归一化的理论基础",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_kl",
+      "name": "交叉熵与 KL 散度",
+      "parentId": "n_prob",
+      "x": -29,
+      "y": -41,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "分类损失、语言模型困惑度与蒸馏目标",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_ai",
+      "name": "AI 核心",
+      "parentId": null,
+      "x": -4589.7,
+      "y": -786.9,
+      "radius": 341.3,
+      "color": null,
+      "level": 0,
+      "note": "深度学习到大模型架构主脉络",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_nn",
+      "name": "神经网络基础",
+      "parentId": "n_ai",
+      "x": -166.6,
+      "y": 128,
+      "radius": 100.8769250208977,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_act",
+      "name": "激活函数",
+      "parentId": "n_nn",
+      "x": -45,
+      "y": 41,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "ReLU / GELU / SwiGLU 对比",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_backprop",
+      "name": "反向传播",
+      "parentId": "n_nn",
+      "x": 45,
+      "y": 37,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "计算图、链式法则与自动微分",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_mlp",
+      "name": "多层感知机",
+      "parentId": "n_nn",
+      "x": -1,
+      "y": -41,
+      "radius": 28,
+      "color": null,
+      "level": 1,
+      "note": "前向传播、参数初始化与通用近似直觉",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_transformer",
+      "name": "Transformer",
+      "parentId": "n_ai",
+      "x": 48,
+      "y": -80.1,
+      "radius": 148.75197515168747,
+      "color": null,
+      "level": 0,
+      "note": "Attention Is All You Need（可继续放大查看更深层子主题）",
+      "links": [
+        {
+          "title": "原论文 arXiv:1706.03762",
+          "url": "https://arxiv.org/abs/1706.03762"
+        }
+      ],
+      "sessions": []
+    },
+    {
+      "id": "n_softmax",
+      "name": "Softmax",
+      "parentId": "n_transformer",
+      "x": -79,
+      "y": 13.000000000000007,
+      "radius": 26,
+      "color": null,
+      "level": 2,
+      "note": "数值稳定写法（减去最大值）与温度系数",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_attn_group",
+      "name": "注意力机制",
+      "parentId": "n_transformer",
+      "x": -48,
+      "y": -53.52740239554723,
+      "radius": 47.55480479109447,
+      "color": null,
+      "level": 0,
+      "note": "演示第 4 层深度：继续放大展开内部机制",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_self_attn",
+      "name": "自注意力",
+      "parentId": "n_attn_group",
+      "x": -13.5,
+      "y": 15.5,
+      "radius": 15,
+      "color": null,
+      "level": 1,
+      "note": "Q/K/V 投影与缩放因子 1/sqrt(d_k)",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_mha",
+      "name": "多头注意力",
+      "parentId": "n_attn_group",
+      "x": 13.5,
+      "y": -15.5,
+      "radius": 15,
+      "color": null,
+      "level": 0,
+      "note": "多子空间并行注意力与输出拼接投影",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_ffn",
+      "name": "前馈网络 FFN",
+      "parentId": "n_transformer",
+      "x": 71,
+      "y": -85,
+      "radius": 26,
+      "color": null,
+      "level": 0,
+      "note": "逐位置升维非线性变换",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_layernorm",
+      "name": "层归一化",
+      "parentId": "n_transformer",
+      "x": 79,
+      "y": 5.000000000000007,
+      "radius": 26,
+      "color": null,
+      "level": 0,
+      "note": "Pre-LN vs Post-LN 与 RMSNorm 演进",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_pos_enc",
+      "name": "位置编码 RoPE",
+      "parentId": "n_transformer",
+      "x": 0,
+      "y": 85,
+      "radius": 26,
+      "color": null,
+      "level": 0,
+      "note": "正余弦编码到旋转位置编码的相对位置性质",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_llm_sys",
+      "name": "大模型训练与推理",
+      "parentId": "n_ai",
+      "x": 169.4,
+      "y": 128,
+      "radius": 98.13776741499453,
+      "color": null,
+      "level": 0,
+      "note": "面向长上下文与推理加速的进阶方向",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_kv_cache",
+      "name": "KV Cache",
+      "parentId": "n_llm_sys",
+      "x": -44,
+      "y": 38,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "自回归解码的 Prefill / Decode 两阶段与显存占用",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_flash_attn",
+      "name": "FlashAttention",
+      "parentId": "n_llm_sys",
+      "x": 44,
+      "y": -26,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "IO-Aware 分块计算与在线 Softmax",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_lora",
+      "name": "LoRA 微调",
+      "parentId": "n_llm_sys",
+      "x": -42,
+      "y": -38,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "低秩适配矩阵的训练与权重合并",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_research",
+      "name": "科研与系统",
+      "parentId": null,
+      "x": -4145.2,
+      "y": -295.5,
+      "radius": 233.13158445673773,
+      "color": null,
+      "level": 0,
+      "note": "把想法变成可验证实验的支撑能力",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_eng",
+      "name": "系统与计算",
+      "parentId": "n_research",
+      "x": -119.11654719101502,
+      "y": 0,
+      "radius": 85.80392996239515,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_pytorch",
+      "name": "PyTorch 张量",
+      "parentId": "n_eng",
+      "x": -27,
+      "y": 37,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "stride、contiguous、autograd 与显存剖析",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_gpu",
+      "name": "GPU 并行基础",
+      "parentId": "n_eng",
+      "x": 27,
+      "y": -37,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "HBM / SRAM 带宽层级与 Warp 调度直觉",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_method",
+      "name": "科研方法",
+      "parentId": "n_research",
+      "x": 110.88345280898498,
+      "y": 0,
+      "radius": 94.03702434442519,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_lit",
+      "name": "文献调研精读",
+      "parentId": "n_method",
+      "x": -34,
+      "y": 42,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "按问题脉络追引文树，记录核心假设与局限",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_repro",
+      "name": "最小实验复现",
+      "parentId": "n_method",
+      "x": 34,
+      "y": 2,
+      "radius": 28,
+      "color": null,
+      "level": 1,
+      "note": "固定随机种子、小数据集跑通基线与消融对照",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "n_ablation",
+      "name": "消融实验设计",
+      "parentId": "n_method",
+      "x": -28,
+      "y": -42,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "单变量控制与误差来源定位",
+      "links": [],
+      "sessions": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_1",
+      "from": "n_matmul",
+      "to": "n_self_attn",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_2",
+      "from": "n_softmax",
+      "to": "n_self_attn",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_3",
+      "from": "n_self_attn",
+      "to": "n_mha",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_4",
+      "from": "n_act",
+      "to": "n_mlp",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_5",
+      "from": "n_backprop",
+      "to": "n_mlp",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_6",
+      "from": "n_mlp",
+      "to": "n_ffn",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_7",
+      "from": "n_prob_base",
+      "to": "n_mean_var",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_8",
+      "from": "n_prob_base",
+      "to": "n_kl",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_9",
+      "from": "n_mean_var",
+      "to": "n_layernorm",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_10",
+      "from": "n_mha",
+      "to": "n_kv_cache",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_11",
+      "from": "n_mha",
+      "to": "n_flash_attn",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_12",
+      "from": "n_gpu",
+      "to": "n_flash_attn",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_13",
+      "from": "n_svd",
+      "to": "n_lora",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_14",
+      "from": "n_mha",
+      "to": "n_lora",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_15",
+      "from": "n_pytorch",
+      "to": "n_gpu",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_16",
+      "from": "n_lit",
+      "to": "n_repro",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_17",
+      "from": "n_pytorch",
+      "to": "n_repro",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_18",
+      "from": "n_repro",
+      "to": "n_ablation",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_19",
+      "from": "n_proj",
+      "to": "n_pos_enc",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "e_r1",
+      "from": "n_softmax",
+      "to": "n_kl",
+      "type": "related",
+      "label": "交叉熵与对数概率耦合"
+    },
+    {
+      "id": "e_r2",
+      "from": "n_mean_var",
+      "to": "n_self_attn",
+      "type": "related",
+      "label": "点积方差缩放直觉"
+    },
+    {
+      "id": "e_r3",
+      "from": "n_svd",
+      "to": "n_proj",
+      "type": "related",
+      "label": "低秩与子空间视角"
+    }
+  ]
+}

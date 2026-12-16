@@ -1,4 +1,8 @@
-data/
-work/
 __pycache__/
 *.pyc
+data/*.bak
+data/*.tmp
+data/spaces/*.bak
+data/spaces/*.tmp
+work/
+data/graph.json

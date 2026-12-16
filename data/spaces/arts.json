@@ -1,0 +1,327 @@
+{
+  "version": 2,
+  "viewport": {
+    "x": -151.2,
+    "y": 37.5,
+    "zoom": 0.875
+  },
+  "goals": [
+    {
+      "id": "goal_visual_eye",
+      "name": "建立视觉与构图审美体系",
+      "color": null,
+      "targetNodeIds": [
+        "a_modern_art",
+        "a_cine_lang"
+      ],
+      "note": "从光影、色彩与构成出发，贯通绘画、平面与电影镜头语言"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "a_visual",
+      "name": "视觉与美术",
+      "parentId": null,
+      "x": -297.6,
+      "y": 191.5,
+      "radius": 202.52113761723714,
+      "color": null,
+      "level": 0,
+      "note": "造型、色彩、空间与艺术史流变",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_grammar",
+      "name": "视觉文法",
+      "parentId": "a_visual",
+      "x": -94.331148712596,
+      "y": 23.33114871259601,
+      "radius": 81.03656905736639,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_comp",
+      "name": "构图、负空间与比例",
+      "parentId": "a_grammar",
+      "x": -28,
+      "y": 30,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "视觉动线、留白呼吸感与层次对比",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_color",
+      "name": "光影与色彩关系",
+      "parentId": "a_grammar",
+      "x": 28,
+      "y": -30,
+      "radius": 28,
+      "color": null,
+      "level": 1,
+      "note": "明度骨架、冷暖反差与低饱和克制配色",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_modern_art",
+      "name": "现当代艺术脉络",
+      "parentId": "a_visual",
+      "x": 95.668851287404,
+      "y": -24.66885128740399,
+      "radius": 79.69886648255842,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_impression",
+      "name": "印象派到立体主义",
+      "parentId": "a_modern_art",
+      "x": -26,
+      "y": 30,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "从再现客观光色转向解构形式与多重视点",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_bauhaus",
+      "name": "包豪斯与现代主义",
+      "parentId": "a_modern_art",
+      "x": 26,
+      "y": -30,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "形式追随功能、网格排版与工业美学",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_cinema",
+      "name": "电影与叙事",
+      "parentId": null,
+      "x": -64.1,
+      "y": -136,
+      "radius": 182.93684874049947,
+      "color": null,
+      "level": 0,
+      "note": "时间雕塑、视听语言与戏剧结构",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_cine_lang",
+      "name": "视听语言",
+      "parentId": "a_cinema",
+      "x": -78.31956392938943,
+      "y": 4.819563929389432,
+      "radius": 80.36087214122114,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_mise",
+      "name": "场面调度与景别",
+      "parentId": "a_cine_lang",
+      "x": -27,
+      "y": 30,
+      "radius": 28,
+      "color": null,
+      "level": 1,
+      "note": "机位运动、空间关系与长镜头张力",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_montage",
+      "name": "剪辑节奏与蒙太奇",
+      "parentId": "a_cine_lang",
+      "x": 27,
+      "y": -30,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "库里肖夫效应、交叉剪辑与声音转场",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_drama",
+      "name": "剧作与原型",
+      "parentId": "a_cinema",
+      "x": 112.68043607061057,
+      "y": -39.18043607061057,
+      "radius": 46,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_arc",
+      "name": "人物弧光与潜台词",
+      "parentId": "a_drama",
+      "x": 0,
+      "y": 0,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "行动揭示性格、冲突递进与留白克制",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_music",
+      "name": "音乐与建筑空间",
+      "parentId": null,
+      "x": 60.88167562087654,
+      "y": 190.01832437912344,
+      "radius": 136.89110028290511,
+      "color": null,
+      "level": 0,
+      "note": "流动的建筑与凝固的音乐",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_harmony",
+      "name": "听觉结构",
+      "parentId": "a_music",
+      "x": -30.681675620876543,
+      "y": 13.981675620876544,
+      "radius": 77.53664875824691,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_chord",
+      "name": "和声张力与解决",
+      "parentId": "a_harmony",
+      "x": -25,
+      "y": 28,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "主-下属-属功能进行与离调色彩",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_form",
+      "name": "奏鸣曲式与复调",
+      "parentId": "a_harmony",
+      "x": 25,
+      "y": -28,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "主题呈示、展开、再现与声部织体",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_arch",
+      "name": "空间与材质",
+      "parentId": "a_music",
+      "x": 62.21832437912346,
+      "y": -45.518324379123456,
+      "radius": 46,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "a_light_space",
+      "name": "建筑光影与尺度",
+      "parentId": "a_arch",
+      "x": 0,
+      "y": 0,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "安藤忠雄清水混凝土、路易斯·康光之秩序",
+      "links": [],
+      "sessions": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "ae_1",
+      "from": "a_comp",
+      "to": "a_bauhaus",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "ae_2",
+      "from": "a_impression",
+      "to": "a_bauhaus",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "ae_3",
+      "from": "a_comp",
+      "to": "a_mise",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "ae_4",
+      "from": "a_color",
+      "to": "a_mise",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "ae_5",
+      "from": "a_mise",
+      "to": "a_montage",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "ae_6",
+      "from": "a_chord",
+      "to": "a_form",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "ae_r1",
+      "from": "a_bauhaus",
+      "to": "a_light_space",
+      "type": "related",
+      "label": "现代主义空间与材质诚实"
+    },
+    {
+      "id": "ae_r2",
+      "from": "a_montage",
+      "to": "a_form",
+      "type": "related",
+      "label": "时间艺术的起承转合节奏"
+    }
+  ]
+}

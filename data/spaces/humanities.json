@@ -1,0 +1,366 @@
+{
+  "version": 2,
+  "viewport": {
+    "x": 0.1,
+    "y": -28.8,
+    "zoom": 0.961
+  },
+  "goals": [
+    {
+      "id": "goal_modern_thought",
+      "name": "现代思想与社会脉络",
+      "color": null,
+      "targetNodeIds": [
+        "h_modern_soc"
+      ],
+      "note": "从启蒙运动与古典政治经济学切入，理解现代社会结构"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "h_phil",
+      "name": "哲学与思想史",
+      "parentId": null,
+      "x": -477.84436151634185,
+      "y": 91.34436151634186,
+      "radius": 204.54087585263997,
+      "color": null,
+      "level": 0,
+      "note": "追问知识、存在与价值的基本框架",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_ancient_phil",
+      "name": "古典哲学",
+      "parentId": "h_phil",
+      "x": -95.15563848365814,
+      "y": 24.655638483658137,
+      "radius": 81.72529209005012,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_greek",
+      "name": "古希腊理性传统",
+      "parentId": "h_ancient_phil",
+      "x": -29,
+      "y": 30,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "苏格拉底、柏拉图理念论与亚里士多德逻辑学",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_pre_qin",
+      "name": "先秦诸子",
+      "parentId": "h_ancient_phil",
+      "x": 29,
+      "y": -30,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "儒家伦理、道家自然与法家制度观",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_modern_phil",
+      "name": "近代认识论",
+      "parentId": "h_phil",
+      "x": 95.84436151634186,
+      "y": -25.344361516341863,
+      "radius": 81.03656905736639,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_enlightenment",
+      "name": "启蒙理性与经验论",
+      "parentId": "h_modern_phil",
+      "x": -28,
+      "y": 30,
+      "radius": 28,
+      "color": null,
+      "level": 1,
+      "note": "笛卡尔、休谟怀疑论与社会契约",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_kant",
+      "name": "康德批判哲学",
+      "parentId": "h_modern_phil",
+      "x": 28,
+      "y": -30,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "先天综合判断与实践理性",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_history",
+      "name": "历史脉络",
+      "parentId": null,
+      "x": 2,
+      "y": -137,
+      "radius": 216.56854700752245,
+      "color": null,
+      "level": 0,
+      "note": "制度演变、文明互动与长时段视角",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_china_hist",
+      "name": "中国制度史",
+      "parentId": "h_history",
+      "x": -107,
+      "y": 30,
+      "radius": 81.10960958218894,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_imperial",
+      "name": "郡县与科举制度",
+      "parentId": "h_china_hist",
+      "x": -27,
+      "y": 31,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "秦汉至唐宋官僚体系与士大夫流动",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_modern_cn",
+      "name": "晚清至近代转型",
+      "parentId": "h_china_hist",
+      "x": 27,
+      "y": -31,
+      "radius": 28,
+      "color": null,
+      "level": 1,
+      "note": "财政危机、洋务运动与思想启蒙",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_world_hist",
+      "name": "世界近代史",
+      "parentId": "h_history",
+      "x": 107,
+      "y": -30,
+      "radius": 81.10960958218894,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_age_sail",
+      "name": "大航海与全球贸易",
+      "parentId": "h_world_hist",
+      "x": -27,
+      "y": 31,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "白银流动、物种大交换与商业革命",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_ind_rev",
+      "name": "工业革命与现代国家",
+      "parentId": "h_world_hist",
+      "x": 27,
+      "y": -31,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "能源转换、资本积累与民族国家成形",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_society",
+      "name": "社会与经济",
+      "parentId": null,
+      "x": 483.2555399332636,
+      "y": 92.74446006673641,
+      "radius": 199.25576217462336,
+      "color": null,
+      "level": 0,
+      "note": "用结构与激励理解真实世界运转",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_econ",
+      "name": "经济学思维",
+      "parentId": "h_society",
+      "x": -93.2555399332636,
+      "y": 21.25553993326359,
+      "radius": 79.69886648255842,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_micro",
+      "name": "边际、激励与博弈",
+      "parentId": "h_econ",
+      "x": -26,
+      "y": 30,
+      "radius": 28,
+      "color": null,
+      "level": 2,
+      "note": "供需均衡、信息不对称与制度成本",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_macro",
+      "name": "货币、周期与财政",
+      "parentId": "h_econ",
+      "x": 26,
+      "y": -30,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "央行利率传导、通胀与债务周期",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_modern_soc",
+      "name": "社会学经典",
+      "parentId": "h_society",
+      "x": 94.7444600667364,
+      "y": -22.74446006673641,
+      "radius": 78.2099463490856,
+      "color": null,
+      "level": 0,
+      "note": "",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_weber",
+      "name": "韦伯与理性化",
+      "parentId": "h_modern_soc",
+      "x": -26,
+      "y": 28,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "科层制、新教伦理与世界祛魅",
+      "links": [],
+      "sessions": []
+    },
+    {
+      "id": "h_field",
+      "name": "布尔迪厄与文化资本",
+      "parentId": "h_modern_soc",
+      "x": 26,
+      "y": -28,
+      "radius": 28,
+      "color": null,
+      "level": 0,
+      "note": "场域、惯习与审美区隔",
+      "links": [],
+      "sessions": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "he_1",
+      "from": "h_greek",
+      "to": "h_enlightenment",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "he_2",
+      "from": "h_enlightenment",
+      "to": "h_kant",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "he_3",
+      "from": "h_imperial",
+      "to": "h_modern_cn",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "he_4",
+      "from": "h_age_sail",
+      "to": "h_ind_rev",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "he_5",
+      "from": "h_ind_rev",
+      "to": "h_weber",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "he_6",
+      "from": "h_enlightenment",
+      "to": "h_weber",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "he_7",
+      "from": "h_micro",
+      "to": "h_macro",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "he_8",
+      "from": "h_weber",
+      "to": "h_field",
+      "type": "prereq",
+      "label": ""
+    },
+    {
+      "id": "he_r1",
+      "from": "h_pre_qin",
+      "to": "h_imperial",
+      "type": "related",
+      "label": "礼法与郡县治理"
+    },
+    {
+      "id": "he_r2",
+      "from": "h_age_sail",
+      "to": "h_modern_cn",
+      "type": "related",
+      "label": "全球化冲击与白银流向"
+    }
+  ]
+}
