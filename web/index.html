@@ -11,13 +11,17 @@
   <canvas id="map-canvas" aria-label="个人知识图谱画布"></canvas>
   <section id="tree-view" class="tree-view" aria-label="知识目录树视图" hidden></section>
 
-  <!-- 左上极简胶囊：独立分区、视图切换、搜索、主线聚焦视角与动态面包屑 -->
+  <!-- 左上极简胶囊：独立分区下拉、视图切换、搜索、主线聚焦视角与动态面包屑 -->
   <div class="hud-top-left">
     <div class="pill-bar">
       <button id="btn-home" class="icon-brand" title="适应全图 (0)">M</button>
-      <div id="space-rail" class="space-switcher" role="group" aria-label="知识分区切换">
-        <div id="space-list" class="space-list"></div>
-        <button id="btn-manage-spaces" class="space-add-btn" title="新建或管理分区与主题">+</button>
+      <div id="space-rail" class="space-menu-wrap">
+        <button id="btn-space-menu" type="button" class="space-trigger" aria-haspopup="listbox" aria-expanded="false" title="切换独立分区"></button>
+        <div id="space-popover" class="popover space-popover" hidden>
+          <div id="space-list" class="space-dropdown-list" role="listbox" aria-label="知识分区列表"></div>
+          <hr>
+          <button id="btn-manage-spaces" type="button" class="space-manage-item">+ 新建 / 管理分区与主题</button>
+        </div>
       </div>
       <span class="divider"></span>
       <div id="view-switch" class="view-switch" role="group" aria-label="视图模式切换">

@@ -70,24 +70,59 @@ export function showToast(msg, ms = 2600) {
 export function createUI(ctx) {
   const { store, onGraphChanged, onViewChanged, flyToNode, flyToLevel, fitAll, toggleTheme, switchSpace, applyPreset } = ctx
 
-  // 左上角紧凑独立分区切换器
+  // 左上角单入口独立分区下拉切换器
+  const spacePop = $('space-popover')
+  const spaceTrigger = $('btn-space-menu')
+
+  function closeSpaceMenu() {
+    spacePop.hidden = true
+    spaceTrigger.setAttribute('aria-expanded', 'false')
+  }
+
   function renderSpaceRail() {
-    const box = $('space-list')
     const themeLabel = id => THEME_META.find(t => t.id === id)?.name || id
-    box.innerHTML = store.spaces
-      .map(
-        sp => `<button class="space-btn ${sp.id === store.activeSpaceId ? 'active' : ''}"
-          data-space-id="${esc(sp.id)}" aria-label="${esc(sp.name)}" title="${esc(sp.name)} · ${esc(themeLabel(sp.theme))}">
-          <span class="sp-icon">${esc(sp.icon || sp.name[0])}</span>
-          ${sp.showLabel ? `<span class="sp-name">${esc(sp.name)}</span>` : ''}
+    const cur = store.spaces.find(s => s.id === store.activeSpaceId) || store.spaces[0]
+    if (cur) {
+      spaceTrigger.innerHTML = `<span class="sp-badge">${esc(cur.icon || cur.name[0])}</span>
+        <span class="sp-cur-name">${esc(cur.name)}</span>
+        <span class="sp-caret">▾</span>`
+      spaceTrigger.title = `当前分区：${cur.name} · ${themeLabel(cur.theme)}（点击切换）`
+    }
+    $('space-list').innerHTML = store.spaces
+      .map(sp => {
+        const active = sp.id === store.activeSpaceId
+        return `<button type="button" class="space-option ${active ? 'active' : ''}" role="option"
+          aria-selected="${active}" data-space-id="${esc(sp.id)}">
+          <span class="sp-opt-icon">${esc(sp.icon || sp.name[0])}</span>
+          <span class="sp-opt-info">
+            <span class="sp-opt-name">${esc(sp.name)}</span>
+            <span class="sp-opt-theme">${esc(themeLabel(sp.theme))}</span>
+          </span>
+          ${active ? '<span class="sp-opt-check">✓</span>' : ''}
         </button>`
-      )
+      })
       .join('')
   }
+
+  spaceTrigger.addEventListener('click', e => {
+    e.stopPropagation()
+    const nextOpen = spacePop.hidden
+    spacePop.hidden = !nextOpen
+    spaceTrigger.setAttribute('aria-expanded', String(nextOpen))
+  })
+
+  document.addEventListener('click', e => {
+    if (!spacePop.hidden && !e.target.closest('.space-menu-wrap')) closeSpaceMenu()
+  })
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !spacePop.hidden) closeSpaceMenu()
+  })
 
   $('space-list').addEventListener('click', e => {
     const btn = e.target.closest('button[data-space-id]')
     if (!btn) return
+    closeSpaceMenu()
     void switchSpace(btn.dataset.spaceId)
   })
 
@@ -118,6 +153,7 @@ export function createUI(ctx) {
   }
 
   function openSpacesDialog() {
+    closeSpaceMenu()
     $('spf-name').value = ''
     $('spf-icon').value = ''
     $('spf-show-label').checked = false
