@@ -1,6 +1,6 @@
 // 精美交互式 Tree 视图：支持任意深度折叠展开、细分支引导线、明暗点亮、附着 AI 讲解胶囊与地图一键定位。
 
-import { getGoalAnalysis } from './state.js'
+import { getGoalAnalysis, sessionTag } from './state.js'
 
 function esc(str) {
   return String(str ?? '')
@@ -114,7 +114,7 @@ export function createTreeView(container, callbacks) {
             ${node.sessions
               .map(s => {
                 const active = isSelected && store.selectedSessionId === s.id
-                const tag = s.provider === 'antigravity' ? 'AGY' : 'GPT'
+                const tag = sessionTag(s)
                 return `<button type="button" class="tree-session-pill ${active ? 'active' : ''}"
                   data-tree-session="${esc(node.id)}::${esc(s.id)}">
                   <span class="ts-tag">${tag}</span>

@@ -5,3 +5,4 @@ data/*.tmp
 data/spaces/*.bak
 data/spaces/*.tmp
 data/chatgpt-shares/
+data/gemini-shares/

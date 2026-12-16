@@ -1,5 +1,9 @@
 // 图谱状态管理、包含树/先修 DAG 防环校验、明暗点亮状态计算与旧版迁移。
 
+export function sessionTag(session) {
+  return session.provider === 'gemini' ? 'GEM' : session.provider === 'antigravity' ? 'AGY' : 'GPT'
+}
+
 export const LEVEL_LABELS = ['未学', '学习中', '已掌握']
 
 // 克制的低饱和可选标注色（默认 null 无色）

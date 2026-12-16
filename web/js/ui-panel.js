@@ -9,11 +9,14 @@ import {
   openChatGptSession,
   previewAntigravitySession,
   previewChatGptSession,
+  previewGeminiSession,
+  readGeminiShare,
   readChatGptShare,
   saveSettings,
   updateSpace,
 } from './api.js'
 import { arrangeContainer, findSlotForNewNode, recenterAncestors, syncLayout } from './layout.js'
+import { createGeminiPicker, geminiLink } from './gemini.js'
 import { createChatGptPicker, shareLink } from './chatgpt-picker.js'
 import { THEME_META } from './renderer.js'
 import {
@@ -23,6 +26,7 @@ import {
   LEVEL_LABELS,
   rebuildIndex,
   removeNodeAndSubtree,
+  sessionTag,
   TAG_COLORS,
   uid,
   wouldCreatePrereqCycle,
@@ -401,11 +405,11 @@ export function createUI(ctx) {
     // 附着的 AI 讲解 Session
     const sessBox = $('node-sessions')
     if (!node.sessions.length) {
-      sessBox.innerHTML = '<div class="sub-hint">暂无附着讲解，可点击右上「+ 绑定讲解」挂接 Antigravity 或 ChatGPT 会话。</div>'
+      sessBox.innerHTML = '<div class="sub-hint">暂无附着讲解，可点击右上「+ 绑定讲解」挂接 Antigravity、ChatGPT 或 Gemini 对话。</div>'
     } else {
       sessBox.innerHTML = node.sessions
         .map(s => {
-          const tag = s.provider === 'antigravity' ? 'AGY' : 'GPT'
+          const tag = sessionTag(s)
           const sub = s.summary || s.project || s.projectName || s.updatedAt || s.url || s.sessionId
           return `<div class="session-card" data-open-session="${esc(s.id)}">
             <span class="provider-tag">${tag}</span>
@@ -585,9 +589,12 @@ export function createUI(ctx) {
   // 附着 Session 本地讲解速览与跳回原工具
   async function renderSessionPreview(node, session) {
     const isAg = session.provider === 'antigravity'
-    const share = !isAg && shareLink(session.url)
+    const isGemini = session.provider === 'gemini'
+    const gemLink = isGemini && geminiLink(session.url)
+    const share = gemLink?.public ? gemLink : !isAg && shareLink(session.url)
     const projectOnly = !share && !isAg && !session.sessionId && (!session.url || session.projectUrl === session.url)
-    $('pv-provider').textContent = isAg ? 'ANTIGRAVITY' : share ? 'CHATGPT · 分享' : 'CHATGPT'
+    const provider = isGemini ? 'GEMINI' : isAg ? 'ANTIGRAVITY' : 'CHATGPT'
+    $('pv-provider').textContent = provider + (share ? ' · 分享' : '')
     $('pv-time').textContent = session.updatedAt || ''
     $('pv-title').textContent = session.title || 'AI 讲解'
     $('pv-project').textContent = isAg
@@ -646,7 +653,7 @@ export function createUI(ctx) {
         ${session.url ? `<button class="primary-btn" id="pv-open-gpt-url">${share ? '打开分享页' : projectOnly ? '打开项目' : '打开对话'}</button>` : ''}
         ${!projectOnly && session.projectUrl ? '<button class="subtle-btn" id="pv-open-project">所属项目</button>' : ''}
         ${share ? '<button class="subtle-btn" id="pv-read-share">读取并缓存</button>'
-          : '<button class="subtle-btn" id="pv-open-gpt-app">打开桌面端</button>'}
+          : isGemini ? '' : '<button class="subtle-btn" id="pv-open-gpt-app">打开桌面端</button>'}
       `
       const projectBtn = $('pv-open-project')
       if (projectBtn) projectBtn.onclick = () => openChatGptSession({ url: session.projectUrl }).catch(err => showToast(err.message))
@@ -654,6 +661,10 @@ export function createUI(ctx) {
       if (urlBtn) {
         urlBtn.onclick = async () => {
           try {
+            if (isGemini) {
+              if (gemLink) window.open(gemLink.url, '_blank', 'noopener,noreferrer')
+              return
+            }
             const res = await openChatGptSession({ url: session.url, openDesktop: false })
             showToast(res.message)
           } catch (err) {
@@ -665,12 +676,14 @@ export function createUI(ctx) {
         const button = e.currentTarget
         button.disabled = true
         try {
-          const data = await readChatGptShare(share.url)
+          const reader = isGemini ? readGeminiShare : readChatGptShare
+          const data = await reader(share.url)
           if (store.selectedId !== node.id || store.selectedSessionId !== session.id) return
-          if (data.title && (session.title === 'ChatGPT 讲解' || session.title.startsWith('分享对话 · '))) {
+          if (isGemini) session.sessionId = data.sessionId
+          if (data.title && (session.title === 'ChatGPT 讲解' || session.title.startsWith('分享对话 · ') || session.title.startsWith('Gemini · '))) {
             session.title = data.title
-            onGraphChanged()
           }
+          if (isGemini || data.title) onGraphChanged()
           showToast(data.count ? '已更新本机缓存' : '未读到正文，仍可打开分享页。')
           renderInspector()
         } catch (err) {
@@ -679,7 +692,7 @@ export function createUI(ctx) {
           button.disabled = false
         }
       }
-      if (!share) $('pv-open-gpt-app').onclick = async () => {
+      if (!share && !isGemini) $('pv-open-gpt-app').onclick = async () => {
         try {
           const res = await openChatGptSession({ openDesktop: true })
           showToast(res.message)
@@ -690,6 +703,11 @@ export function createUI(ctx) {
     }
 
     const box = $('pv-transcript')
+    if (isGemini && !share) {
+      $('pv-msg-count').textContent = ''
+      box.textContent = '私人对话请在已登录 Gemini 的浏览器中打开。可在上方填写摘录。'
+      return
+    }
     if (projectOnly) {
       $('pv-msg-count').textContent = ''
       box.textContent = session.url ? '已绑定整个项目。若要速览具体对话，请再绑定项目中的会话。'
@@ -700,8 +718,8 @@ export function createUI(ctx) {
     box.innerHTML = '<div class="sub-hint">正在读取本地讲解记录…</div>'
 
     try {
-      const id = share?.id || session.sessionId
-      const preview = isAg ? previewAntigravitySession : previewChatGptSession
+      const id = isGemini ? session.sessionId : share?.id || session.sessionId
+      const preview = isGemini ? previewGeminiSession : isAg ? previewAntigravitySession : previewChatGptSession
       const res = id ? await preview(id) : { messages: [] }
 
       // 防止异步返回时用户已切换别的节点/会话
@@ -898,6 +916,7 @@ export function createUI(ctx) {
   // ---- 绑定 AI 讲解 Session 弹窗 ----
   let agCache = null
   const gpt = createChatGptPicker(store, esc)
+  const gemini = createGeminiPicker(store, esc)
   let pickedAgSession = null
   let activeTab = 'antigravity'
   let agFilterRaf = 0
@@ -910,7 +929,9 @@ export function createUI(ctx) {
     })
     $('tab-antigravity').hidden = tab !== 'antigravity'
     $('tab-chatgpt').hidden = tab !== 'chatgpt'
-    if (tab === 'chatgpt') void gpt.refresh()
+    $('tab-gemini').hidden = tab !== 'gemini'
+    if (tab === 'gemini') void gemini.refresh()
+    else if (tab === 'chatgpt') void gpt.refresh()
     else void loadAntigravity()
     $('sf-error').textContent = ''
   }
@@ -920,7 +941,18 @@ export function createUI(ctx) {
       if (activeTab !== btn.dataset.tab) switchBinderTab(btn.dataset.tab)
       localStorage.setItem('mymind_binder_tab', activeTab)
       if (activeTab === 'chatgpt') $('gpt-url').focus()
+      if (activeTab === 'gemini') $('gem-url').focus()
     })
+  })
+
+  // 链接粘贴到默认标签时也能识别 Gemini。
+  $('gpt-url').addEventListener('input', () => {
+    if (!geminiLink($('gpt-url').value)) return
+    $('gem-url').value = $('gpt-url').value
+    $('gpt-url').value = ''
+    switchBinderTab('gemini')
+    $('gem-url').dispatchEvent(new Event('input'))
+    $('gem-url').focus()
   })
 
   function markPickerSelected(listEl, activeBtn) {
@@ -1000,14 +1032,17 @@ export function createUI(ctx) {
     if (!node) return
     pickedAgSession = null
     gpt.reset()
+    gemini.reset()
     $('session-dialog-title').textContent = `为「${node.name}」绑定 AI 讲解`
     $('ag-search').value = ''
     $('ag-custom-title').value = ''
     $('sf-error').textContent = ''
-    switchBinderTab(localStorage.getItem('mymind_binder_tab') === 'antigravity' ? 'antigravity' : 'chatgpt')
+    const previous = localStorage.getItem('mymind_binder_tab')
+    switchBinderTab(['gemini', 'antigravity'].includes(previous) ? previous : 'chatgpt')
 
     $('session-dialog').showModal()
     if (activeTab === 'chatgpt') $('gpt-url').focus()
+    if (activeTab === 'gemini') $('gem-url').focus()
   }
 
   async function loadAntigravity() {
@@ -1070,15 +1105,20 @@ export function createUI(ctx) {
 
     let binding
     try {
-      binding = gpt.binding()
+      binding = activeTab === 'gemini' ? gemini.binding() : gpt.binding()
     } catch (err) {
       $('sf-error').textContent = err.message
       return
     }
-    const duplicate = node.sessions.some(s => s.provider === 'chatgpt' &&
-      ((binding.url && s.url === binding.url) ||
-       (binding.sessionId && (shareLink(s.url)?.id || s.sessionId) === binding.sessionId) ||
-       (!binding.sessionId && !s.sessionId && binding.projectId && s.projectId === binding.projectId)))
+    const duplicate = node.sessions.some(s => {
+      if (s.provider !== binding.provider) return false
+      if (binding.url && s.url === binding.url) return true
+      if (binding.provider === 'gemini') {
+        return s.sessionId === binding.sessionId || geminiLink(s.url)?.id === geminiLink(binding.url).id
+      }
+      if (binding.sessionId) return (shareLink(s.url)?.id || s.sessionId) === binding.sessionId
+      return !s.sessionId && binding.projectId && s.projectId === binding.projectId
+    })
     if (duplicate) {
       $('sf-error').textContent = '这条记录已经绑定到当前节点'
       return
@@ -1110,7 +1150,7 @@ export function createUI(ctx) {
             kind: 'session',
             node: n,
             session: s,
-            title: `${s.provider === 'antigravity' ? 'AGY' : 'GPT'} · ${s.title}`,
+            title: `${sessionTag(s)} · ${s.title}`,
             sub: `附着于 ${n.name}`,
           })
         }

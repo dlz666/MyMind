@@ -27,6 +27,7 @@ from pathlib import Path
 
 import chatgpt
 import chatgpt_share
+import gemini_share
 
 ROOT = Path(__file__).resolve().parent
 WEB_DIR = ROOT / "web"
@@ -611,6 +612,21 @@ class MyMindHandler(SimpleHTTPRequestHandler):
                 self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
             return
 
+        if path == "/api/ai/gemini/sessions":
+            params = dict(urllib.parse.parse_qsl(parsed.query))
+            try:
+                graph = read_json(space_graph_path(params.get("space", "")), EMPTY_GRAPH)
+                self.send_json(HTTPStatus.OK, gemini_share.search(graph, params.get("q", "")))
+            except (ValueError, OSError) as exc:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+
+        gem = re.fullmatch(r"/api/ai/gemini/sessions/([^/]+)/preview", path)
+        if gem:
+            data = gemini_share.cached(urllib.parse.unquote(gem[1]))
+            self.send_json(HTTPStatus.OK, {"messages": data.get("messages", [])})
+            return
+
         if path == "/api/ai/chatgpt/sessions":
             try:
                 params = dict(urllib.parse.parse_qsl(parsed.query))
@@ -780,10 +796,11 @@ class MyMindHandler(SimpleHTTPRequestHandler):
                 self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
             return
 
-        if path == "/api/ai/chatgpt/share":
+        if path in ("/api/ai/chatgpt/share", "/api/ai/gemini/share"):
             try:
                 body = self.read_body_json()
-                data = chatgpt_share.fetch(body.get("url", ""))
+                reader = gemini_share if path == "/api/ai/gemini/share" else chatgpt_share
+                data = reader.fetch(body.get("url", ""))
                 self.send_json(HTTPStatus.OK, data)
             except ValueError as exc:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})

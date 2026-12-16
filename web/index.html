@@ -244,6 +244,7 @@
     <div class="tabs">
       <button type="button" class="tab" data-tab="antigravity">Antigravity 本地会话</button>
       <button type="button" class="tab active" data-tab="chatgpt">ChatGPT 分享链接</button>
+      <button type="button" class="tab" data-tab="gemini">Gemini</button>
     </div>
 
     <div id="tab-antigravity" class="tab-pane">
@@ -288,6 +289,27 @@
           <div id="gpt-export-list" class="picker-list"></div>
         </div>
       </div>
+    </div>
+
+    <div id="tab-gemini" class="tab-pane" hidden>
+      <label class="field">
+        <span>在 Gemini 中分享对话，复制链接</span>
+        <input id="gem-url" type="url" placeholder="https://share.gemini.google/…" autocomplete="off">
+      </label>
+      <div class="row-inline">
+        <button type="button" id="gem-read" class="subtle-btn" disabled>读取并缓存</button>
+        <span id="gem-status" class="sub-hint" role="status"></span>
+      </div>
+      <label class="field">
+        <span>讲解标题</span>
+        <input id="gem-title" type="text" placeholder="选填，可从分享页读取">
+      </label>
+      <label class="field">
+        <span>摘录与笔记</span>
+        <textarea id="gem-summary" rows="2" placeholder="记下这段讲解对你的帮助（可选）"></textarea>
+      </label>
+      <input id="gem-search" type="search" aria-label="搜索本分区 Gemini 对话" placeholder="搜索本分区的 Gemini 对话、摘录与缓存正文…">
+      <div id="gem-list" class="picker-list"></div>
     </div>
 
     <p id="sf-error" class="form-error" role="alert"></p>

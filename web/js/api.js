@@ -198,6 +198,21 @@ export async function openAntigravitySession({ sessionId, project, mode }) {
   })
 }
 
+export async function searchGemini(space, q) {
+  if (!localMode) return []
+  return requestJson('/api/ai/gemini/sessions?' + new URLSearchParams({ space, q }))
+}
+
+export async function readGeminiShare(url) {
+  if (!localMode) throw Error('读取 Gemini 分享页需要本地服务。')
+  return requestJson('/api/ai/gemini/share', { method: 'POST', body: JSON.stringify({ url }) })
+}
+
+export async function previewGeminiSession(id) {
+  if (!localMode || !id.startsWith('gemini:share:')) return { messages: [] }
+  return requestJson('/api/ai/gemini/sessions/' + encodeURIComponent(id) + '/preview')
+}
+
 export async function fetchChatGptSessions(params) {
   if (!localMode) return { projects: [], sessions: [], total: 0, exportWarning: '请运行 python server.py 启用本地检索。' }
   return requestJson('/api/ai/chatgpt/sessions?' + new URLSearchParams(params))

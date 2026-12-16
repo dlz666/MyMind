@@ -2,7 +2,7 @@
 
 import { clamp, worldToScreen } from './camera.js'
 import { getGraphBounds } from './layout.js'
-import { getGoalAnalysis } from './state.js'
+import { getGoalAnalysis, sessionTag } from './state.js'
 
 // 干脆的 LOD 切换阈值：折叠态全程保持清晰不发淡，跨过临界点直接展开子节点，消除空洞半透帧
 const T_OPEN = 162
@@ -1099,7 +1099,7 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
     ctx.restore()
 
     for (const s of sessions) {
-      const prefix = s.provider === 'antigravity' ? 'AGY' : 'GPT'
+      const prefix = sessionTag(s)
       ctx.font = `400 12px ${FONT_SUBTITLE}`
       const rawTitle = s.title || 'AI 讲解'
       const prefixW = 28
@@ -1151,11 +1151,9 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
 }
 
 function buildCompactSessionBadge(sessions) {
-  const hasAg = sessions.some(s => s.provider === 'antigravity')
-  const hasGpt = sessions.some(s => s.provider === 'chatgpt')
-  if (hasAg && hasGpt) return `A·G ${sessions.length}`
-  if (hasAg) return sessions.length > 1 ? `A×${sessions.length}` : 'AGY'
-  return sessions.length > 1 ? `G×${sessions.length}` : 'GPT'
+  const tags = [...new Set(sessions.map(sessionTag))]
+  if (tags.length > 1) return 'AI ×' + sessions.length
+  return sessions.length > 1 ? tags[0] + ' ×' + sessions.length : tags[0]
 }
 
 export function hitTestScene(scene, sx, sy) {

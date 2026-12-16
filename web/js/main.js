@@ -15,6 +15,7 @@ import { arrangeContainer, getActiveLevelIndex, getBreadcrumbPath, getGraphBound
 import { hitTestScene, renderMainCanvas, renderMinimap } from './renderer.js'
 import { applyGraphToStore, canSetParent, createStore, normalizeGraph, rebuildIndex, validateGraphClient } from './state.js'
 import { createTreeView } from './tree-view.js'
+import { geminiLink } from './gemini.js'
 import { createUI, showToast } from './ui-panel.js'
 
 const $ = id => document.getElementById(id)
@@ -492,7 +493,10 @@ async function boot() {
       requestDraw()
 
       if (isDouble) {
-        if (cur.session.provider === 'antigravity') {
+        if (cur.session.provider === 'gemini') {
+          const link = geminiLink(cur.session.url)
+          if (link) window.open(link.url, '_blank', 'noopener,noreferrer')
+        } else if (cur.session.provider === 'antigravity') {
           void openAntigravitySession({ sessionId: cur.session.sessionId, project: cur.session.project })
             .then(r => showToast(r.message))
             .catch(err => showToast(err.message))
