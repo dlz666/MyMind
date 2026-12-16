@@ -6,7 +6,7 @@
 2. 原子读写 data/graph.json（带包含树防环、先修 DAG 防环与 .bak 备份）
 3. 读写 data/ai-settings.json
 4. 直连本机 Antigravity（会话列表、项目配置、本地 transcript 讲解速览、唤起续聊）
-   与 ChatGPT Desktop（项目/链接、桌面端唤起、可选导出包 conversations.json 检索与速览）
+   与 ChatGPT Desktop（项目/链接、桌面端唤起、项目与本地导出对话检索及速览）
 """
 
 from __future__ import annotations
@@ -24,6 +24,8 @@ import webbrowser
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import chatgpt
 
 ROOT = Path(__file__).resolve().parent
 WEB_DIR = ROOT / "web"
@@ -480,90 +482,6 @@ def open_antigravity_session(settings: dict, body: dict) -> dict:
     }
 
 
-def load_chatgpt_export(settings: dict) -> list[dict]:
-    raw_path = (settings["chatgpt"].get("exportJsonPath") or "").strip()
-    if not raw_path:
-        return []
-    path = expand_path(raw_path)
-    if not path.is_file():
-        return []
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, list):
-        return []
-    return data
-
-
-def list_chatgpt_sessions(settings: dict) -> dict:
-    projects = settings["chatgpt"].get("projects") or []
-    export_path = (settings["chatgpt"].get("exportJsonPath") or "").strip()
-    items: list[dict] = []
-    export_warning = None
-
-    if export_path:
-        try:
-            raw_list = load_chatgpt_export(settings)
-            for conv in raw_list:
-                if not isinstance(conv, dict):
-                    continue
-                cid = conv.get("id") or conv.get("conversation_id")
-                if not cid:
-                    continue
-                ts = conv.get("update_time") or conv.get("create_time") or 0
-                dt = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts else ""
-                items.append({
-                    "id": str(cid),
-                    "title": str(conv.get("title") or "(未命名 ChatGPT 会话)"),
-                    "modified": dt,
-                    "url": f"https://chatgpt.com/c/{cid}",
-                })
-            items.sort(key=lambda x: x["modified"], reverse=True)
-        except Exception as exc:
-            export_warning = f"读取 ChatGPT 导出包失败：{exc}"
-
-    return {
-        "projects": projects,
-        "sessions": items[:300],
-        "hasExport": bool(export_path and not export_warning and items),
-        "exportWarning": export_warning,
-    }
-
-
-def preview_chatgpt_session(settings: dict, session_id: str) -> dict:
-    messages: list[dict] = []
-    found = False
-    try:
-        for conv in load_chatgpt_export(settings):
-            cid = str(conv.get("id") or conv.get("conversation_id") or "")
-            if cid != session_id:
-                continue
-            found = True
-            mapping = conv.get("mapping") or {}
-            node_id = conv.get("current_node")
-            chain = []
-            visited = set()
-            while node_id and node_id in mapping and node_id not in visited:
-                visited.add(node_id)
-                node = mapping[node_id]
-                chain.append(node)
-                node_id = node.get("parent")
-            chain.reverse()
-            for node in chain:
-                msg = node.get("message")
-                if not isinstance(msg, dict):
-                    continue
-                role = (msg.get("author") or {}).get("role")
-                if role not in ("user", "assistant"):
-                    continue
-                parts = (msg.get("content") or {}).get("parts") or []
-                text = "\n".join(str(p) for p in parts if isinstance(p, str)).strip()
-                if text:
-                    messages.append({"role": role, "text": text, "time": ""})
-            break
-    except Exception:
-        pass
-    return {"sessionId": session_id, "found": found, "messages": messages}
-
-
 def open_chatgpt_session(settings: dict, body: dict) -> dict:
     url = (body.get("url") or "").strip()
     open_desktop = bool(body.get("openDesktop"))
@@ -694,7 +612,15 @@ class MyMindHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/ai/chatgpt/sessions":
             try:
-                self.send_json(HTTPStatus.OK, list_chatgpt_sessions(load_settings()))
+                params = dict(urllib.parse.parse_qsl(parsed.query))
+                bound = []
+                if params.get("space"):
+                    graph = read_json(space_graph_path(params["space"]), EMPTY_GRAPH)
+                    bound = [s for node in graph["nodes"] for s in node.get("sessions", [])
+                             if s.get("provider") == "chatgpt"]
+                result = chatgpt.list_sessions(load_settings(), params.get("q", ""),
+                                               params.get("project", ""), max(0, int(params.get("offset", 0))), bound)
+                self.send_json(HTTPStatus.OK, result)
             except Exception as exc:
                 self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
             return
@@ -703,7 +629,7 @@ class MyMindHandler(SimpleHTTPRequestHandler):
         if m_gpt:
             try:
                 sid = urllib.parse.unquote(m_gpt.group(1))
-                self.send_json(HTTPStatus.OK, preview_chatgpt_session(load_settings(), sid))
+                self.send_json(HTTPStatus.OK, chatgpt.preview(load_settings(), sid))
             except Exception as exc:
                 self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
             return

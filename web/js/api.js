@@ -198,9 +198,9 @@ export async function openAntigravitySession({ sessionId, project, mode }) {
   })
 }
 
-export async function fetchChatGptSessions() {
-  if (!localMode) return { projects: [], sessions: [], hasExport: false }
-  return await requestJson('/api/ai/chatgpt/sessions')
+export async function fetchChatGptSessions(params) {
+  if (!localMode) return { projects: [], sessions: [], total: 0, exportWarning: '请运行 python server.py 启用本地检索。' }
+  return requestJson('/api/ai/chatgpt/sessions?' + new URLSearchParams(params))
 }
 
 export async function previewChatGptSession(sessionId) {

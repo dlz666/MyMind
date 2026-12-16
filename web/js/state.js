@@ -45,6 +45,8 @@ export function normalizeGraph(raw) {
           sessionId: s.sessionId ? String(s.sessionId) : '',
           url: s.url ? String(s.url) : '',
           project: s.project ? String(s.project) : '',
+          projectId: s.projectId || '',
+          projectUrl: s.projectUrl || '',
           projectName: s.projectName ? String(s.projectName) : '',
           title: String(s.title || 'AI 讲解会话'),
           summary: typeof s.summary === 'string' ? s.summary : '',

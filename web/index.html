@@ -248,30 +248,29 @@
     </div>
 
     <div id="tab-chatgpt" class="tab-pane" hidden>
-      <label class="field">
-        <span>ChatGPT 会话链接（或项目链接）</span>
-        <input id="gpt-url" type="url" placeholder="https://chatgpt.com/c/...">
-      </label>
-      <div class="row-inline">
-        <label class="field flex-1">
-          <span>讲解标题</span>
-          <input id="gpt-title" type="text" placeholder="例如：LayerNorm 与 BatchNorm 对比">
-        </label>
-        <label class="field">
-          <span>所属 ChatGPT Project</span>
-          <select id="gpt-project"></select>
-        </label>
+      <div class="block-head">
+        <span class="label">本地检索</span>
+        <button type="button" class="text-btn" id="gpt-settings">配置项目与导出包</button>
       </div>
-      <label class="field">
-        <span>要点摘要（可选）</span>
-        <input id="gpt-summary" type="text" placeholder="简要记录这段讲解的核心内容">
-      </label>
-      <div id="gpt-export-wrap" hidden>
-        <div class="block-head" style="margin-top:10px">
-          <span class="label">从本地 ChatGPT 导出包检索</span>
-          <input id="gpt-export-search" type="search" class="mini-filter" style="width:180px;margin:0" placeholder="搜索导出会话…">
+      <p class="sub-hint" id="gpt-hint" role="status"></p>
+      <div class="gpt-browser">
+        <div>
+          <input id="gpt-project-search" type="search" placeholder="搜索项目…" aria-label="搜索项目名称或 ID">
+          <div id="gpt-projects" class="picker-list"></div>
         </div>
-        <div id="gpt-export-list" class="picker-list compact"></div>
+        <div>
+          <input id="gpt-export-search" type="search" placeholder="对话标题、正文或 ID…" aria-label="检索对话">
+          <div id="gpt-export-list" class="picker-list"></div>
+        </div>
+      </div>
+      <div class="block-head gpt-selection">
+        <span id="gpt-selection">也可以直接粘贴链接</span>
+        <button type="button" class="text-btn" id="gpt-clear">清空选择</button>
+      </div>
+      <input id="gpt-url" type="url" aria-label="ChatGPT 项目或会话链接" placeholder="https://chatgpt.com/c/… 或项目链接">
+      <div class="row-inline">
+        <input id="gpt-title" type="text" placeholder="展示标题（可选）" aria-label="展示标题">
+        <input id="gpt-summary" type="text" placeholder="要点摘要（可选）" aria-label="要点摘要">
       </div>
     </div>
 
@@ -371,12 +370,13 @@
       <div class="settings-group">
         <div class="label">ChatGPT Desktop</div>
         <label class="field">
-          <span>官方导出包路径 conversations.json（可选，用于本地检索与速览）</span>
-          <input id="st-gpt-export" type="text" placeholder="例如：D:\Exports\chatgpt\conversations.json">
+          <span>ChatGPT 导出包路径（ZIP、JSON 或解压目录）</span>
+          <small>在本机读取，不会实时同步。<a target="_blank" rel="noreferrer" href="https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data">如何导出 ChatGPT 数据 ↗</a></small>
+          <input id="st-gpt-export" type="text" placeholder="例如：D:\Exports\chatgpt.zip">
         </label>
         <label class="field">
           <span>常用 ChatGPT Projects（每行：项目名 | 链接）</span>
-          <textarea id="st-gpt-projects" rows="3" placeholder="CS & AI Study | https://chatgpt.com/"></textarea>
+          <textarea id="st-gpt-projects" rows="3" placeholder="AI Study | https://chatgpt.com/g/g-p-…/project"></textarea>
         </label>
       </div>
       <p id="st-error" class="form-error" role="alert"></p>

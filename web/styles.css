@@ -1053,7 +1053,30 @@ dialog::backdrop { background: rgba(10, 12, 16, 0.48); }
   border-radius: 10px;
   background: var(--surface-subtle);
 }
-.picker-list.compact { max-height: 160px; }
+
+#gpt-hint { margin: 5px 0 10px; overflow-wrap: anywhere }
+.gpt-browser { display: grid; grid-template-columns: 34% 1fr; gap: 10px }
+.gpt-browser > div, #tab-chatgpt input { min-width: 0 }
+.gpt-browser .picker-list { margin-top: 6px; height: clamp(146px, 26vh, 228px); gap: 3px }
+.gpt-browser small { color: var(--muted); padding: 6px }
+#gpt-export-list .picker-item { align-items: stretch; flex-direction: column; gap: 2px }
+#gpt-export-list .picker-meta { overflow: hidden; text-overflow: ellipsis; font-family: inherit }
+#gpt-export-list .snippet { font-size: 12px; overflow-wrap: anywhere }
+.gpt-selection { margin: 12px 0 6px; font-size: 12px }
+#gpt-selection { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#gpt-clear { flex: none }
+#tab-chatgpt .row-inline { margin: 8px 0 0 }
+#pv-actions { flex-wrap: wrap }
+@media (max-width: 520px) {
+  #session-dialog { padding: 12px; max-height: 94dvh }
+  #session-dialog .modal-actions { margin-top: 4px }
+  #session-dialog .tab { font-size: 12px }
+  .gpt-browser { grid-template-columns: 1fr }
+  #gpt-export-list { height: clamp(110px, 20dvh, 180px) }
+  #gpt-projects { height: auto; flex-direction: row; overflow-x: auto }
+  #gpt-projects .picker-item { max-width: 175px }
+}
+
 
 .picker-item {
   flex: none;
