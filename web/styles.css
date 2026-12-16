@@ -377,6 +377,34 @@ body:has(dialog[open]) .space-rail {
   color: var(--active-ink);
 }
 
+.view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--surface-subtle);
+}
+.view-switch button {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12px;
+  color: var(--muted);
+  border-radius: 7px;
+  white-space: nowrap;
+}
+.view-switch button:hover { color: var(--ink); }
+.view-switch button.active {
+  background: var(--active-bg);
+  color: var(--active-ink);
+}
+
+body.mode-tree #map-canvas,
+body.mode-tree .hud-bottom-right,
+body.mode-tree #breadcrumbs {
+  display: none !important;
+}
+
 .pill-btn {
   display: inline-flex;
   align-items: center;
@@ -1130,6 +1158,349 @@ dialog::backdrop { background: rgba(10, 12, 16, 0.48); }
   margin-bottom: 10px;
 }
 .settings-group .label { display: block; margin-bottom: 8px; }
+
+/* 精美交互式 Tree 视图（沿用当前分区主题与单色明暗体系） */
+.tree-view {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  background: var(--bg);
+  padding: 74px 40px 88px 86px;
+  transition: padding-right 180ms ease;
+}
+
+body.inspector-open .tree-view {
+  padding-right: 386px;
+}
+
+.tree-sheet {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.tree-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tree-header-left { flex: 1; min-width: 0; }
+
+.tree-kicker {
+  font-family: var(--font-subtitle);
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.tree-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.tree-stats-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.tree-ratio-num {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  letter-spacing: -0.5px;
+  color: var(--ink);
+}
+
+.tree-global-bar {
+  width: min(260px, 100%);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.tree-global-bar i {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  border-radius: 2px;
+  transition: width 240ms ease;
+}
+
+.tree-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.tree-empty {
+  padding: 44px 20px;
+  text-align: center;
+  font-family: var(--font-subtitle);
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.tree-root, .tree-branch {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tree-branch {
+  position: relative;
+  margin-left: 19px;
+  padding-left: 18px;
+  padding-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* 精致细竖向树形引导线 */
+.tree-branch::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 14px;
+  width: 1px;
+  background: var(--border);
+}
+
+.tree-branch > .tree-item {
+  position: relative;
+}
+
+/* 精致横向分支短枝 */
+.tree-branch > .tree-item::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  top: 19px;
+  width: 14px;
+  height: 1px;
+  background: var(--border);
+}
+
+.tree-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px 8px 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, opacity 140ms ease, box-shadow 140ms ease;
+}
+
+.tree-row:hover {
+  background: var(--hover);
+}
+
+.tree-row.selected {
+  background: var(--surface-solid);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+}
+
+/* 顶层大章节卡片头 */
+.tree-row.depth-0.is-container {
+  padding: 11px 12px 11px 8px;
+  background: var(--surface);
+  border-color: var(--border);
+}
+.tree-row.depth-0.is-container:hover {
+  border-color: var(--border-strong);
+}
+.tree-row.depth-0.is-container .tree-name {
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* 单色明暗体系同步到树状视图 */
+.tree-row.is-leaf.state-mastered {
+  opacity: 1;
+  background: var(--surface);
+  border-color: var(--border);
+}
+:root[data-theme='dark'] .tree-row.is-leaf.state-mastered {
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 0 14px rgba(235, 244, 255, 0.06);
+}
+.tree-row.is-leaf.state-learning { opacity: 0.92; }
+.tree-row.is-leaf.state-unlocked { opacity: 0.82; }
+.tree-row.is-leaf.state-locked { opacity: 0.66; }
+.tree-row.is-leaf.state-locked:hover,
+.tree-row.is-leaf.selected { opacity: 1; }
+.tree-row.goal-dim { opacity: 0.24 !important; }
+
+.tree-chevron, .tree-chevron-spacer {
+  width: 20px;
+  height: 22px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  padding: 0;
+}
+.tree-chevron svg {
+  width: 11px;
+  height: 11px;
+  transform: rotate(90deg);
+  transition: transform 140ms ease;
+}
+.tree-item.collapsed > .tree-row .tree-chevron svg {
+  transform: rotate(0deg);
+}
+.tree-chevron:hover { color: var(--ink); background: var(--hover); }
+
+.tree-glyph-btn {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--ink);
+  border-radius: 6px;
+}
+.tree-glyph-btn:hover { background: var(--hover); }
+.tree-glyph { width: 14px; height: 14px; display: block; }
+
+.tree-main {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.tree-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tree-name {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.tree-color-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.tree-progress-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+.tree-bar {
+  width: 48px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+  display: inline-block;
+}
+.tree-bar i {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  opacity: 0.78;
+}
+.tree-count {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.tree-sessions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.tree-session-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  font-size: 12px;
+}
+.tree-session-pill:hover { border-color: var(--border-strong); }
+.tree-session-pill.active {
+  background: var(--active-bg);
+  color: var(--active-ink);
+  border-color: var(--active-bg);
+}
+.tree-session-pill .ts-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  opacity: 0.75;
+}
+.tree-session-pill .ts-title {
+  font-family: var(--font-subtitle);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-hover-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  flex: none;
+}
+.tree-row:hover .tree-hover-actions,
+.tree-row.selected .tree-hover-actions {
+  opacity: 1;
+}
+
+.tree-act {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.tree-act:hover { background: var(--surface-subtle); color: var(--ink); }
 
 /* 底部极简提示条 */
 .toast {

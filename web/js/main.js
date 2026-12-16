@@ -14,6 +14,7 @@ import { cancelCameraMotion, createCamera, fitBounds, flyTo, screenToWorld, step
 import { arrangeContainer, getActiveLevelIndex, getBreadcrumbPath, getGraphBounds, getLevelZoomTargets, recenterAll, recenterAncestors, syncLayout } from './layout.js'
 import { hitTestScene, renderMainCanvas, renderMinimap } from './renderer.js'
 import { applyGraphToStore, canSetParent, createStore, normalizeGraph, rebuildIndex, validateGraphClient } from './state.js'
+import { createTreeView } from './tree-view.js'
 import { createUI, showToast } from './ui-panel.js'
 
 const $ = id => document.getElementById(id)
@@ -31,8 +32,10 @@ async function boot() {
 
   const canvas = $('map-canvas')
   const minimapCanvas = $('minimap-canvas')
+  const treeContainer = $('tree-view')
   const cam = createCamera(store.graph.viewport)
 
+  let viewMode = localStorage.getItem('mymind_view_mode') === 'tree' ? 'tree' : 'map'
   let lastScene = null
   let lastMinimap = null
   let rafId = null
@@ -70,7 +73,31 @@ async function boot() {
     return store.graph
   }
 
+  function setViewMode(mode) {
+    viewMode = mode === 'tree' ? 'tree' : 'map'
+    localStorage.setItem('mymind_view_mode', viewMode)
+    document.body.classList.toggle('mode-tree', viewMode === 'tree')
+    treeContainer.hidden = viewMode !== 'tree'
+    $('view-switch')
+      .querySelectorAll('button[data-view]')
+      .forEach(btn => btn.classList.toggle('active', btn.dataset.view === viewMode))
+    if (viewMode === 'tree') {
+      treeView.render(store)
+    } else {
+      requestDraw()
+    }
+  }
+
+  $('view-switch').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-view]')
+    if (btn) setViewMode(btn.dataset.view)
+  })
+
   function requestDraw() {
+    if (viewMode === 'tree') {
+      treeView.render(store)
+      return
+    }
     needsDraw = true
     if (!rafId) rafId = requestAnimationFrame(tick)
   }
@@ -131,6 +158,13 @@ async function boot() {
   }
 
   function flyToNode(nodeId, closeFocus = false) {
+    if (viewMode === 'tree') {
+      treeView.expandAncestors(store, nodeId)
+      treeView.render(store)
+      const row = treeContainer.querySelector(`[data-tree-node="${CSS.escape(nodeId)}"]`)
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return
+    }
     const node = store.byId.get(nodeId)
     const wp = store.worldPosOf.get(nodeId)
     if (!node || !wp) return
@@ -210,6 +244,51 @@ async function boot() {
     exportJson,
     switchSpace,
     applyPreset,
+  })
+
+  const treeView = createTreeView(treeContainer, {
+    onSelectNode(nodeId) {
+      store.selectedId = nodeId
+      store.selectedSessionId = null
+      ui.renderInspector()
+      treeView.render(store)
+    },
+    onSelectSession(nodeId, sessionId) {
+      store.selectedId = nodeId
+      store.selectedSessionId = sessionId
+      ui.renderInspector()
+      treeView.render(store)
+    },
+    onCycleMastery(nodeId) {
+      const node = store.byId.get(nodeId)
+      if (!node || (store.childrenOf.get(nodeId) || []).length) return
+      node.level = (node.level + 1) % 3
+      rebuildIndex(store)
+      ui.renderGoalControls()
+      ui.renderInspector()
+      persistGraph()
+    },
+    onLocateInMap(nodeId) {
+      store.selectedId = nodeId
+      store.selectedSessionId = null
+      ui.renderInspector()
+      setViewMode('map')
+      flyToNode(nodeId, true)
+    },
+    onAddChild(parentId) {
+      ui.openNodeDialog(null, parentId)
+    },
+    onNewRoot() {
+      ui.openNodeDialog(null, null)
+    },
+    getContainerIds() {
+      return store.graph.nodes
+        .filter(n => (store.childrenOf.get(n.id) || []).length > 0)
+        .map(n => n.id)
+    },
+    onLocalRedraw() {
+      treeView.render(store)
+    },
   })
 
   // 导入 JSON（仅替换当前分区，校验通过才落盘，失败保留原数据；自动兼容初版草稿格式）
@@ -554,8 +633,10 @@ async function boot() {
       return
     }
     if (editing) return
-    if (e.key === '0') {
-      fitAll(true)
+    if (e.key.toLowerCase() === 't' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      setViewMode(viewMode === 'tree' ? 'map' : 'tree')
+    } else if (e.key === '0') {
+      if (viewMode === 'map') fitAll(true)
     } else if (e.key === '=' || e.key === '+') {
       zoomAtScreenPoint(cam, 1.28, canvas.clientWidth / 2, canvas.clientHeight / 2, canvas.clientWidth, canvas.clientHeight)
       requestDraw()
@@ -577,8 +658,9 @@ async function boot() {
   ui.renderSpaceRail()
   ui.renderGoalControls()
   ui.renderInspector()
-  // 首次打开平滑适应全图
+  // 首次打开平滑适应全图并同步当前视图模式
   fitAll(false)
+  setViewMode(viewMode)
   requestDraw()
 }
 

@@ -9,6 +9,7 @@
 </head>
 <body>
   <canvas id="map-canvas" aria-label="个人知识图谱画布"></canvas>
+  <section id="tree-view" class="tree-view" aria-label="知识目录树视图" hidden></section>
 
   <!-- 左侧极简独立分区切换栏 -->
   <nav id="space-rail" class="space-rail" aria-label="知识分区切换">
@@ -17,10 +18,15 @@
     <button id="btn-manage-spaces" class="space-add-btn" title="新建或管理分区与主题">+</button>
   </nav>
 
-  <!-- 左上极简胶囊：搜索、主线聚焦视角与动态面包屑 -->
+  <!-- 左上极简胶囊：搜索、视图切换、主线聚焦视角与动态面包屑 -->
   <div class="hud-top-left">
     <div class="pill-bar">
       <button id="btn-home" class="icon-brand" title="适应全图 (0)">M</button>
+      <div id="view-switch" class="view-switch" role="group" aria-label="视图模式切换">
+        <button type="button" data-view="map" class="active" title="知识地图视图 (T)">地图</button>
+        <button type="button" data-view="tree" title="精美目录树视图 (T)">树状</button>
+      </div>
+      <span class="divider"></span>
       <button id="btn-search" class="pill-btn muted-btn" title="快速搜索节点或讲解 (Ctrl+K)">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
         <span>搜索</span>
