@@ -70,7 +70,7 @@ export function showToast(msg, ms = 2600) {
 export function createUI(ctx) {
   const { store, onGraphChanged, onViewChanged, flyToNode, flyToLevel, fitAll, toggleTheme, switchSpace, applyPreset } = ctx
 
-  // 左侧独立分区极简切换栏
+  // 左上角紧凑独立分区切换器
   function renderSpaceRail() {
     const box = $('space-list')
     const themeLabel = id => THEME_META.find(t => t.id === id)?.name || id
@@ -1102,6 +1102,9 @@ export function createUI(ctx) {
   }
 
   $('btn-search').addEventListener('click', openSearch)
+  $('search-dialog').addEventListener('click', e => {
+    if (e.target === $('search-dialog')) $('search-dialog').close()
+  })
   $('search-input').addEventListener('input', e => renderSearchResults(e.target.value))
   $('search-input').addEventListener('keydown', e => {
     if (e.key === 'Enter') {
