@@ -1,40 +1,19 @@
 # MyMind
 
-> **把个人知识版图画成一张可缩放的游戏地图——学过即点亮，放大进深层，知识点最下方直连当时的 AI 讲解。**
+1. **无限画布，任意缩放拖拽**：全屏自由画布与多层级平滑放缩，支持地图与目录树视图切换。
+2. **与 AI 对话耦合，把一次性 Token 建立为自己的知识库**：将 Antigravity、ChatGPT 等 AI 讲解会话直接附着到对应知识点，随时速览回顾或跳回继续追问。
+3. **全本地数据，完美适配 AI Agent 修改管理**：图谱以清晰 JSON 直存本地仓库（`data/spaces/`），零第三方依赖，天然支持 Git 备份与本地 AI Agent 直接读写维护。
 
-MyMind 是一个面向个人学习与科研的极简知识地图。它不做花哨的仪表盘，也不再造一个 AI 聊天框，而是把「学会了什么、先修脉络是什么、当初在哪段 AI 对话里彻底听懂的」统一收束在一张干净、可自由穿行的地图里。
+![MyMind 知识地图与节点详情](docs/screenshots/map-stem-dark.png)
 
-![MyMind 理工科深色地图与节点详情浮卡](docs/screenshots/map-stem-dark.png)
+![MyMind 独立分区与主题](docs/screenshots/space-humanities-light.png)
 
-## 特色与能力
+![MyMind 目录树视图](docs/screenshots/tree-view-dark.png)
 
-- **游戏地图式任意深度缩放**：100% 全屏 60fps 自由画布，支持惯性拖拽、光标锚点无级放缩与右下角 Minimap / 层级尺一键飞跃；任意节点都能继续向下拆出子层，拖动子块时父级圆环逐帧丝滑自适应包裹。
-- **单色明暗点亮，拒绝花哨噪音**：已掌握节点与通路清晰点亮，学习中半亮，未学柔和退后；支持按需手动标注克制强调色与多条学习主线聚焦。
-- **节点最下方附着 AI 讲解 Session**：把知识点当坐标、把 AI 对话当讲解档案——直接挂接本机 **Antigravity** 会话或 **ChatGPT** 分享链接 / 导出包，放大到最底层或点击节点即可速览当时讲解，或一键跳回原工具继续追问。
-- **完全独立的多学科分区与专属主题**：左上角一键切换独立数据空间（内置 **理工科 / 文科 / 艺术**，点 `+` 可自由新建与定制主题），均支持浅/深双模式：
-  - **理工蓝图**：自适应点阵 + 透明正圆环 + 冷石/石墨
-  - **人文宣纸**：书页细横纹 + 透明书框 + 温润宣纸/松烟墨
-  - **艺廊画册**：纯净展墙 + 锐角展签 + 石膏白/美术馆黑
-- **地图 ⇄ 目录树无缝互切**：左上角或按 `T` 一键切换极简目录树，支持折叠、快切掌握状态，并可一键定位飞回地图对应位置。
-- **零依赖单人极简架构**：原生 Canvas 2D / ES Modules + 单文件 Python 3 标准库服务，数据直存本地 JSON（内置包含树与先修 DAG 防环校验 + `.bak` 自动备份），天然适配 Git 管理与本地 AI 读写。
-
-### 独立分区 · 文科「人文宣纸」主题
-
-![MyMind 文科分区浅色人文宣纸主题](docs/screenshots/space-humanities-light.png)
-
-### 极简目录树视图（按 `T` 一键切换）
-
-![MyMind 极简目录树视图](docs/screenshots/tree-view-dark.png)
-
-## 快速启动
-
-依赖本机 Python 3（无需 `npm` 或第三方依赖）：
+## 启动
 
 ```powershell
 python server.py --open
 ```
 
-Windows 也可直接双击 [start.bat](start.bat)，默认运行在 `http://127.0.0.1:8765`。
-
-- **常用快捷键**：`T` 地图/树状互切 · `Ctrl+K` 全局搜索 · `0` 适应全图 · `=`/`-` 缩放 · `Space` 拖拽平移 · `Esc` 收起面板
-- **数据文件**：分区索引 [data/spaces.json](data/spaces.json)，各分区独立图谱 `data/spaces/<id>.json`，本地 AI 配置 [data/ai-settings.json](data/ai-settings.json)
+或双击 [start.bat](start.bat)，打开 `http://127.0.0.1:8765`。
