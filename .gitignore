@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+data/*.bak
+data/*.tmp
+data/spaces/*.bak
+data/spaces/*.tmp

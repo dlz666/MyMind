@@ -1,0 +1,18 @@
+{
+  "antigravity": {
+    "cliPath": "agy",
+    "dataDir": "~/.gemini/antigravity",
+    "defaultProject": "MyMind",
+    "openMode": "desktop"
+  },
+  "chatgpt": {
+    "desktopApp": "auto",
+    "exportJsonPath": "",
+    "projects": [
+      {
+        "name": "CS & AI Study",
+        "url": "https://chatgpt.com/"
+      }
+    ]
+  }
+}

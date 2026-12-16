@@ -1,0 +1,25 @@
+{
+  "spaces": [
+    {
+      "id": "stem",
+      "name": "理工科",
+      "icon": "理",
+      "theme": "stem",
+      "showLabel": false
+    },
+    {
+      "id": "humanities",
+      "name": "文科",
+      "icon": "文",
+      "theme": "humanities",
+      "showLabel": false
+    },
+    {
+      "id": "arts",
+      "name": "艺术",
+      "icon": "艺",
+      "theme": "arts",
+      "showLabel": false
+    }
+  ]
+}
