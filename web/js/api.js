@@ -203,6 +203,11 @@ export async function fetchChatGptSessions(params) {
   return requestJson('/api/ai/chatgpt/sessions?' + new URLSearchParams(params))
 }
 
+export async function readChatGptShare(url) {
+  if (!localMode) throw Error('读取分享页需要启动本地服务。')
+  return requestJson('/api/ai/chatgpt/share', { method: 'POST', body: JSON.stringify({ url }) })
+}
+
 export async function previewChatGptSession(sessionId) {
   if (!localMode) return { sessionId, found: false, messages: [] }
   return await requestJson(`/api/ai/chatgpt/sessions/${encodeURIComponent(sessionId)}/preview`)

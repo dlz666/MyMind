@@ -1054,10 +1054,14 @@ dialog::backdrop { background: rgba(10, 12, 16, 0.48); }
   background: var(--surface-subtle);
 }
 
+#gpt-read { flex: none; align-self: center }
+#gpt-share-status { margin-bottom: 8px; line-height: 1.55 }
+#gpt-summary { min-width: 0; resize: vertical; max-height: 130px }
+#tab-chatgpt .row-inline { align-items: flex-start }
 #gpt-hint { margin: 5px 0 10px; overflow-wrap: anywhere }
 .gpt-browser { display: grid; grid-template-columns: 34% 1fr; gap: 10px }
 .gpt-browser > div, #tab-chatgpt input { min-width: 0 }
-.gpt-browser .picker-list { margin-top: 6px; height: clamp(146px, 26vh, 228px); gap: 3px }
+.gpt-browser .picker-list { margin-top: 6px; height: clamp(135px, 23vh, 202px); gap: 3px }
 .gpt-browser small { color: var(--muted); padding: 6px }
 #gpt-export-list .picker-item { align-items: stretch; flex-direction: column; gap: 2px }
 #gpt-export-list .picker-meta { overflow: hidden; text-overflow: ellipsis; font-family: inherit }

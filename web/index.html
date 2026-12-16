@@ -231,8 +231,8 @@
       <button type="button" class="icon-btn" data-close>×</button>
     </div>
     <div class="tabs">
-      <button type="button" class="tab active" data-tab="antigravity">Antigravity 本地会话</button>
-      <button type="button" class="tab" data-tab="chatgpt">ChatGPT Desktop</button>
+      <button type="button" class="tab" data-tab="antigravity">Antigravity 本地会话</button>
+      <button type="button" class="tab active" data-tab="chatgpt">ChatGPT 分享链接</button>
     </div>
 
     <div id="tab-antigravity" class="tab-pane">
@@ -248,8 +248,22 @@
     </div>
 
     <div id="tab-chatgpt" class="tab-pane" hidden>
+      <div class="block-head gpt-selection">
+        <span id="gpt-selection">在 ChatGPT 中点「分享 → 复制链接」</span>
+        <button type="button" class="text-btn" id="gpt-clear">清空选择</button>
+      </div>
+      <div class="row-inline">
+        <input id="gpt-url" type="url" aria-label="ChatGPT 分享链接、对话或项目网址" placeholder="https://chatgpt.com/share/…">
+        <button type="button" class="subtle-btn" id="gpt-read" hidden>读取并缓存</button>
+      </div>
+      <div id="gpt-share-status" class="sub-hint" role="status" hidden></div>
+      <div class="row-inline">
+        <input id="gpt-title" type="text" placeholder="讲解标题（可选）" aria-label="展示标题">
+        <textarea id="gpt-summary" rows="1" placeholder="粘贴摘录或写下要点（可选）" aria-label="要点摘要"></textarea>
+      </div>
+      <hr>
       <div class="block-head">
-        <span class="label">本地检索</span>
+        <span class="label">已有项目与对话</span>
         <button type="button" class="text-btn" id="gpt-settings">配置项目与导出包</button>
       </div>
       <p class="sub-hint" id="gpt-hint" role="status"></p>
@@ -262,15 +276,6 @@
           <input id="gpt-export-search" type="search" placeholder="对话标题、正文或 ID…" aria-label="检索对话">
           <div id="gpt-export-list" class="picker-list"></div>
         </div>
-      </div>
-      <div class="block-head gpt-selection">
-        <span id="gpt-selection">也可以直接粘贴链接</span>
-        <button type="button" class="text-btn" id="gpt-clear">清空选择</button>
-      </div>
-      <input id="gpt-url" type="url" aria-label="ChatGPT 项目或会话链接" placeholder="https://chatgpt.com/c/… 或项目链接">
-      <div class="row-inline">
-        <input id="gpt-title" type="text" placeholder="展示标题（可选）" aria-label="展示标题">
-        <input id="gpt-summary" type="text" placeholder="要点摘要（可选）" aria-label="要点摘要">
       </div>
     </div>
 

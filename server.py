@@ -26,6 +26,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import chatgpt
+import chatgpt_share
 
 ROOT = Path(__file__).resolve().parent
 WEB_DIR = ROOT / "web"
@@ -777,6 +778,17 @@ class MyMindHandler(SimpleHTTPRequestHandler):
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             except Exception as exc:
                 self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+            return
+
+        if path == "/api/ai/chatgpt/share":
+            try:
+                body = self.read_body_json()
+                data = chatgpt_share.fetch(body.get("url", ""))
+                self.send_json(HTTPStatus.OK, data)
+            except ValueError as exc:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            except (OSError, TypeError, AttributeError, RecursionError):
+                self.send_json(HTTPStatus.BAD_GATEWAY, {"error": "分享页暂时不可读，可直接绑定链接或粘贴摘录。"})
             return
 
         if path == "/api/ai/chatgpt/open":

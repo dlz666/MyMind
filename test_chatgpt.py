@@ -4,7 +4,10 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from unittest.mock import patch
+
 import chatgpt
+import chatgpt_share as share
 
 
 class ChatGptSearchTests(unittest.TestCase):
@@ -58,3 +61,47 @@ class ChatGptSearchTests(unittest.TestCase):
         self.assertEqual(result["projects"][0]["count"], 1)
         self.assertEqual(result["sessions"][0]["id"], "session")
         self.assertEqual(chatgpt.list_sessions(self.settings)["total"], 0)
+
+
+class SharedChatTests(unittest.TestCase):
+    def test_canonical_share_and_private_chat_are_distinct(self):
+        for link in ('https://chat.openai.com/share/abc?ref=1', 'https://chatgpt.com/share/abc/#part'):
+            self.assertEqual(share.share_id(link), 'share:abc')
+        for link in ('https://chatgpt.com/c/abc', 'https://example.com/share/abc',
+                     'https://chatgpt.com/share/../../a', 'https://chatgpt.com/share/'):
+            self.assertEqual(share.share_id(link), '')
+            with self.assertRaises(ValueError):
+                share.fetch(link)
+
+    def test_read_share_and_search_without_export(self):
+        url = 'https://chat.openai.com/share/abc/?ref=1'
+        source = ('<meta property="og:title" content="ChatGPT - 注意力">'
+                  '<div data-message-author-role="user">为什么？</div>'
+                  '<div data-message-author-role="assistant"><p>缩放因子</p></div>')
+        with tempfile.TemporaryDirectory() as tmp, patch.object(share, 'CACHE', Path(tmp)), \
+                patch('urllib.request.build_opener') as mock:
+            response = mock.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = source.encode()
+            self.assertEqual(share.fetch(url), dict(title='注意力', count=2))
+            self.assertEqual(mock.return_value.open.call_args.args[0].full_url, 'https://chatgpt.com/share/abc')
+            response.read.return_value = b'<title>Check out this chat</title>'
+            self.assertEqual(share.fetch(url), dict(title='', count=0))
+            bound = [dict(url=url, title='A'), dict(url='https://chatgpt.com/share/abc', title='B'),
+                     dict(url='https://chatgpt.com/c/abc', title='C')]
+            settings = dict(chatgpt={})
+            self.assertEqual(chatgpt.list_sessions(settings, bound=bound)['total'], 2)
+            row = chatgpt.list_sessions(settings, '缩放因子', bound=bound)['sessions'][0]
+            self.assertEqual(row['id'], 'share:abc')
+            self.assertEqual(chatgpt.preview(settings, row['id'])['messages'][0]['text'], '为什么？')
+            self.assertFalse(chatgpt.preview(settings, 'abc')['found'])
+
+    def test_streamed_page_includes_visible_messages_only(self):
+        table = [{'_1': 2, '_3': 4}, 'title', 'Demo', 'linear_conversation', [5, 14],
+                 {'_6': 7}, 'message', {'_8': 9, '_12': 13}, 'author',
+                 {'_10': 11}, 'role', 'assistant', 'content', {'_15': 16},
+                 {'_6': 18}, 'parts', [17], 'visible', {'_8': 9, '_12': 13, '_19': 20},
+                 'channel', 'analysis']
+        chunk = json.dumps(json.dumps(table) + '\n')
+        result = share.parse('<script>streamController.enqueue(' + chunk + ')</script>')
+        self.assertEqual(result['title'], 'Demo')
+        self.assertEqual(result['messages'], [{'role': 'assistant', 'text': 'visible'}])

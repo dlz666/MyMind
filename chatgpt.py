@@ -9,6 +9,8 @@ import zipfile
 from functools import lru_cache
 from pathlib import Path
 
+import chatgpt_share
+
 PART = re.compile(r"conversations(?:[-_]\d+)?\.json$", re.I)
 PROJECT_LINK = re.compile(r"/g/(g-p-[a-z0-9]+)", re.I)
 CONVERSATION_LINK = re.compile(r"/c/([\w-]+)")
@@ -34,30 +36,6 @@ def read_files(paths):
         else:
             with path.open(encoding="utf-8-sig") as stream:
                 yield path.name, json.load(stream)
-
-
-def messages(conv):
-    # 沿当前分支回溯，排除重新生成前的答案、工具输出及隐藏消息。
-    mapping = conv.get("mapping") or {}
-    key = conv.get("current_node")
-    chain, seen = [], set()
-    while key and key in mapping and key not in seen:
-        seen.add(key)
-        item = mapping[key]
-        chain.append(item.get("message"))
-        key = item.get("parent")
-    result = []
-    for msg in reversed(chain):
-        if not msg or (msg.get("metadata") or {}).get("is_visually_hidden_from_conversation"):
-            continue
-        role = (msg.get("author") or {}).get("role")
-        if role not in ("user", "assistant"):
-            continue
-        parts = (msg.get("content") or {}).get("parts") or []
-        text = "\n".join(p for p in parts if isinstance(p, str)).strip()
-        if text:
-            result.append({"role": role, "text": text, "time": ""})
-    return result
 
 
 def conversation(conv):
@@ -103,7 +81,7 @@ def build_index(paths):
             if cid in rows and rows[cid]["modified"] >= row["modified"]:
                 continue
             rows[cid] = row
-            previews[cid] = messages(conv)
+            previews[cid] = chatgpt_share.messages(conv)
     if not rows and not projects:
         raise ValueError("未找到对话，请检查导出文件或目录")
     return projects, rows, previews
@@ -159,7 +137,7 @@ def list_sessions(settings, query="", project_id="", offset=0, bound=()):
     for saved in bound:
         url = saved.get("url") or ""
         match = CONVERSATION_LINK.search(url)
-        cid = saved.get("sessionId") or (match[1] if match else "")
+        cid = chatgpt_share.share_id(url) or saved.get("sessionId") or (match[1] if match else "")
         linked = saved.get("projectUrl") or (url if not cid else "")
         pid = register(saved.get("projectId") or project_key(url), saved.get("projectName"), linked)
         if cid:
@@ -179,8 +157,10 @@ def list_sessions(settings, query="", project_id="", offset=0, bound=()):
             continue
         row.update(projectId=pid, projectName=projects[pid]["name"] if pid else "")
         local = row.pop("local", "")
-        if term and term not in local.casefold() and not any(term in row[k].casefold() for k in ("title", "id", "projectName", "projectId")):
-            for msg in previews.get(row["id"], []):
+        if term and term not in local.casefold() and not any(term in row[k].casefold() for k in ("title", "id", "projectName", "projectId", "url")):
+            cid = row["id"]
+            contents = chatgpt_share.cached(cid).get("messages", []) if cid.startswith("share:") else previews.get(cid, [])
+            for msg in contents:
                 pos = msg["text"].casefold().find(term)
                 if pos >= 0:
                     row["snippet"] = msg["text"][max(0, pos - 22):pos + len(term) + 40]
@@ -194,5 +174,8 @@ def list_sessions(settings, query="", project_id="", offset=0, bound=()):
 
 
 def preview(settings, session_id):
+    if session_id.startswith("share:"):
+        snapshot = chatgpt_share.cached(session_id)
+        return {"sessionId": session_id, "found": bool(snapshot), "messages": snapshot.get("messages", [])}
     _, _, previews = load_export(settings)
     return {"sessionId": session_id, "found": session_id in previews, "messages": previews.get(session_id, [])}

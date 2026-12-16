@@ -9,11 +9,12 @@ import {
   openChatGptSession,
   previewAntigravitySession,
   previewChatGptSession,
+  readChatGptShare,
   saveSettings,
   updateSpace,
 } from './api.js'
 import { arrangeContainer, findSlotForNewNode, recenterAncestors, syncLayout } from './layout.js'
-import { createChatGptPicker } from './chatgpt-picker.js'
+import { createChatGptPicker, shareLink } from './chatgpt-picker.js'
 import { THEME_META } from './renderer.js'
 import {
   canSetParent,
@@ -548,8 +549,9 @@ export function createUI(ctx) {
   // 附着 Session 本地讲解速览与跳回原工具
   async function renderSessionPreview(node, session) {
     const isAg = session.provider === 'antigravity'
-    const projectOnly = !isAg && !session.sessionId && (!session.url || session.projectUrl === session.url)
-    $('pv-provider').textContent = isAg ? 'ANTIGRAVITY' : 'CHATGPT'
+    const share = !isAg && shareLink(session.url)
+    const projectOnly = !share && !isAg && !session.sessionId && (!session.url || session.projectUrl === session.url)
+    $('pv-provider').textContent = isAg ? 'ANTIGRAVITY' : share ? 'CHATGPT · 分享' : 'CHATGPT'
     $('pv-time').textContent = session.updatedAt || ''
     $('pv-title').textContent = session.title || 'AI 讲解'
     $('pv-project').textContent = isAg
@@ -605,9 +607,10 @@ export function createUI(ctx) {
       }
     } else {
       actions.innerHTML = `
-        ${session.url ? `<button class="primary-btn" id="pv-open-gpt-url">${projectOnly ? '打开项目' : '打开对话'}</button>` : ''}
+        ${session.url ? `<button class="primary-btn" id="pv-open-gpt-url">${share ? '打开分享页' : projectOnly ? '打开项目' : '打开对话'}</button>` : ''}
         ${!projectOnly && session.projectUrl ? '<button class="subtle-btn" id="pv-open-project">所属项目</button>' : ''}
-        <button class="subtle-btn" id="pv-open-gpt-app">打开桌面端</button>
+        ${share ? '<button class="subtle-btn" id="pv-read-share">读取并缓存</button>'
+          : '<button class="subtle-btn" id="pv-open-gpt-app">打开桌面端</button>'}
       `
       const projectBtn = $('pv-open-project')
       if (projectBtn) projectBtn.onclick = () => openChatGptSession({ url: session.projectUrl }).catch(err => showToast(err.message))
@@ -622,7 +625,25 @@ export function createUI(ctx) {
           }
         }
       }
-      $('pv-open-gpt-app').onclick = async () => {
+      if (share) $('pv-read-share').onclick = async e => {
+        const button = e.currentTarget
+        button.disabled = true
+        try {
+          const data = await readChatGptShare(share.url)
+          if (store.selectedId !== node.id || store.selectedSessionId !== session.id) return
+          if (data.title && (session.title === 'ChatGPT 讲解' || session.title.startsWith('分享对话 · '))) {
+            session.title = data.title
+            onGraphChanged()
+          }
+          showToast(data.count ? '已更新本机缓存' : '未读到正文，仍可打开分享页。')
+          renderInspector()
+        } catch (err) {
+          showToast(err.message)
+        } finally {
+          button.disabled = false
+        }
+      }
+      if (!share) $('pv-open-gpt-app').onclick = async () => {
         try {
           const res = await openChatGptSession({ openDesktop: true })
           showToast(res.message)
@@ -643,18 +664,21 @@ export function createUI(ctx) {
     box.innerHTML = '<div class="sub-hint">正在读取本地讲解记录…</div>'
 
     try {
-      const res = isAg
-        ? await previewAntigravitySession(session.sessionId)
-        : session.sessionId
-          ? await previewChatGptSession(session.sessionId)
-          : { found: false, messages: [] }
+      const id = share?.id || session.sessionId
+      const preview = isAg ? previewAntigravitySession : previewChatGptSession
+      const res = id ? await preview(id) : { messages: [] }
 
       // 防止异步返回时用户已切换别的节点/会话
       if (store.selectedId !== node.id || store.selectedSessionId !== session.id) return
 
       const msgs = res.messages || []
+      if (share && msgs.length) $('pv-read-share').textContent = '更新缓存'
       $('pv-msg-count').textContent = msgs.length ? `${msgs.length} 条记录` : ''
       if (!msgs.length) {
+        if (share) {
+          box.textContent = '已绑定分享链接。可打开分享页，或点击「读取并缓存」尝试保存公开正文。'
+          return
+        }
         box.innerHTML = isAg
           ? '<div class="sub-hint">未在本地 brain 目录找到该会话的文字 transcript，可点击上方按钮直接跳回 Antigravity 查看。</div>'
           : '<div class="sub-hint">ChatGPT 对话托管于云端，可点上方按钮直接打开原会话；或在「本地 AI 设置」指定导出包开启离线速览。</div>'
@@ -851,11 +875,16 @@ export function createUI(ctx) {
     $('tab-antigravity').hidden = tab !== 'antigravity'
     $('tab-chatgpt').hidden = tab !== 'chatgpt'
     if (tab === 'chatgpt') void gpt.refresh()
+    else void loadAntigravity()
     $('sf-error').textContent = ''
   }
 
   $('session-dialog').querySelectorAll('.tab').forEach(btn => {
-    btn.addEventListener('click', () => switchBinderTab(btn.dataset.tab))
+    btn.addEventListener('click', () => {
+      if (activeTab !== btn.dataset.tab) switchBinderTab(btn.dataset.tab)
+      localStorage.setItem('mymind_binder_tab', activeTab)
+      if (activeTab === 'chatgpt') $('gpt-url').focus()
+    })
   })
 
   function markPickerSelected(listEl, activeBtn) {
@@ -928,10 +957,9 @@ export function createUI(ctx) {
       renderAgPickerList($('ag-search').value)
       if (prevScroll) box.scrollTop = prevScroll
     }
-
   }
 
-  async function openSessionBinder() {
+  function openSessionBinder() {
     const node = store.byId.get(store.selectedId)
     if (!node) return
     pickedAgSession = null
@@ -940,8 +968,13 @@ export function createUI(ctx) {
     $('ag-search').value = ''
     $('ag-custom-title').value = ''
     $('sf-error').textContent = ''
-    switchBinderTab('antigravity')
+    switchBinderTab(localStorage.getItem('mymind_binder_tab') === 'antigravity' ? 'antigravity' : 'chatgpt')
 
+    $('session-dialog').showModal()
+    if (activeTab === 'chatgpt') $('gpt-url').focus()
+  }
+
+  async function loadAntigravity() {
     const hadCache = Boolean(agCache)
     const prevAgSig = hadCache ? sessionsSignature(agCache.sessions) : ''
     if (hadCache) {
@@ -953,7 +986,6 @@ export function createUI(ctx) {
 
     const dlg = $('session-dialog')
     const seq = ++binderLoadSeq
-    dlg.showModal()
     $('ag-session-list').scrollTop = 0
 
     try {
@@ -969,7 +1001,7 @@ export function createUI(ctx) {
     }
   }
 
-  $('btn-bind-session').addEventListener('click', () => void openSessionBinder())
+  $('btn-bind-session').addEventListener('click', openSessionBinder)
 
   $('sf-confirm').addEventListener('click', () => {
     const node = store.byId.get(store.selectedId)
@@ -1009,7 +1041,7 @@ export function createUI(ctx) {
     }
     const duplicate = node.sessions.some(s => s.provider === 'chatgpt' &&
       ((binding.url && s.url === binding.url) ||
-       (binding.sessionId && s.sessionId === binding.sessionId) ||
+       (binding.sessionId && (shareLink(s.url)?.id || s.sessionId) === binding.sessionId) ||
        (!binding.sessionId && !s.sessionId && binding.projectId && s.projectId === binding.projectId)))
     if (duplicate) {
       $('sf-error').textContent = '这条记录已经绑定到当前节点'
@@ -1037,7 +1069,7 @@ export function createUI(ctx) {
         items.push({ kind: 'node', node: n, title: n.name, sub: path || '顶层板块' })
       }
       for (const s of n.sessions) {
-        if (query && [s.title, s.summary, s.projectName, s.sessionId, s.projectId].some(v => v?.toLowerCase().includes(query))) {
+        if (query && [s.title, s.summary, s.projectName, s.sessionId, s.projectId, s.url].some(v => v?.toLowerCase().includes(query))) {
           items.push({
             kind: 'session',
             node: n,
