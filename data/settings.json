@@ -1,0 +1,10 @@
+{
+  "layout": {
+    "preset": "radial",
+    "rootArrangement": "radial",
+    "spacing": 1.05,
+    "padding": 1,
+    "preserveOrder": true,
+    "autoLayoutOnSwitch": false
+  }
+}

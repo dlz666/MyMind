@@ -1,6 +1,6 @@
-// 精美交互式 Tree 视图：支持任意深度折叠展开、细分支引导线、明暗点亮、附着 AI 讲解胶囊与地图一键定位。
+// 精美交互式 Tree 视图：支持任意深度折叠展开、细分支引导线、明暗点亮与地图一键定位。
 
-import { getGoalAnalysis, sessionTag } from './state.js'
+import { isNodeVisible } from './state.js'
 
 function esc(str) {
   return String(str ?? '')
@@ -47,25 +47,30 @@ export function createTreeView(container, callbacks) {
   const collapsedIds = new Set()
 
   function render(store) {
-    const roots = store.childrenOf.get(null) || []
+    const allRoots = store.childrenOf.get(null) || []
+    const roots = allRoots.filter(r => isNodeVisible(store, r.id))
+    const hasHidden = (store.hiddenSet?.size || 0) > 0
     const activeSpace = store.spaces.find(s => s.id === store.activeSpaceId)
-    const goalInfo = store.activeGoalId ? getGoalAnalysis(store, store.activeGoalId) : null
-    const focusIds = goalInfo ? goalInfo.focusIds : null
+    const activePreset = store.graph.activePresetId
+      ? (store.graph.viewPresets || []).find(p => p.id === store.graph.activePresetId)
+      : null
+    const focusIds = null
 
-    // 全局统计（所有叶节点）
+    // 全局统计（当前可见的叶节点）
     let totalLeaves = 0
     let masteredLeaves = 0
     for (const n of store.graph.nodes) {
+      if (!isNodeVisible(store, n.id)) continue
       if ((store.childrenOf.get(n.id) || []).length) continue
       totalLeaves++
       if (store.effectiveStateOf.get(n.id) === 'mastered') masteredLeaves++
     }
     const pct = totalLeaves ? Math.round((masteredLeaves / totalLeaves) * 100) : 0
     const anyExpanded = store.graph.nodes.some(
-      n => (store.childrenOf.get(n.id) || []).length > 0 && !collapsedIds.has(n.id)
+      n => isNodeVisible(store, n.id) && (store.childrenOf.get(n.id) || []).some(c => isNodeVisible(store, c.id)) && !collapsedIds.has(n.id)
     )
 
-    if (!roots.length) {
+    if (!allRoots.length) {
       container.innerHTML = `<div class="tree-sheet">
         <div class="tree-header">
           <div>
@@ -79,8 +84,22 @@ export function createTreeView(container, callbacks) {
       return
     }
 
+    if (!roots.length) {
+      container.innerHTML = `<div class="tree-sheet">
+        <div class="tree-header">
+          <div>
+            <div class="tree-kicker">${esc(activeSpace?.name || '知识图谱')} · 目录树</div>
+            <h1 class="tree-title">当前已隐藏全部板块</h1>
+          </div>
+          <button class="subtle-btn" data-tree-show-all>恢复全部显示</button>
+        </div>
+        <div class="tree-empty">可在左上筛选弹窗中勾选要显示的板块，或点击右上按钮恢复全部显示。</div>
+      </div>`
+      return
+    }
+
     function renderNode(node, depth) {
-      const children = store.childrenOf.get(node.id) || []
+      const children = (store.childrenOf.get(node.id) || []).filter(c => isNodeVisible(store, c.id))
       const isContainer = children.length > 0
       const collapsed = isContainer && collapsedIds.has(node.id)
       const state = store.effectiveStateOf.get(node.id) || 'locked'
@@ -107,22 +126,6 @@ export function createTreeView(container, callbacks) {
             <span class="tree-bar"><i style="width:${Math.round(stat.ratio * 100)}%"></i></span>
             <span class="tree-count">${stat.mastered}/${stat.total}</span>
           </span>`
-        : ''
-
-      const sessionsHtml = node.sessions.length
-        ? `<div class="tree-sessions">
-            ${node.sessions
-              .map(s => {
-                const active = isSelected && store.selectedSessionId === s.id
-                const tag = sessionTag(s)
-                return `<button type="button" class="tree-session-pill ${active ? 'active' : ''}"
-                  data-tree-session="${esc(node.id)}::${esc(s.id)}">
-                  <span class="ts-tag">${tag}</span>
-                  <span class="ts-title">${esc(s.title)}</span>
-                </button>`
-              })
-              .join('')}
-          </div>`
         : ''
 
       const rowClasses = [
@@ -154,7 +157,6 @@ export function createTreeView(container, callbacks) {
               ${colorDot}
               ${metaRight}
             </div>
-            ${sessionsHtml}
           </div>
           <div class="tree-hover-actions">
             <button type="button" class="tree-act" data-tree-locate="${esc(node.id)}" title="在地图中定位">⌖</button>
@@ -174,13 +176,14 @@ export function createTreeView(container, callbacks) {
     container.innerHTML = `<div class="tree-sheet">
       <header class="tree-header">
         <div class="tree-header-left">
-          <div class="tree-kicker">${esc(activeSpace?.name || '知识图谱')} · 知识目录树${goalInfo ? ` · 聚焦「${esc(goalInfo.goal.name)}」` : ''}</div>
+          <div class="tree-kicker">${esc(activeSpace?.name || '知识图谱')} · 知识目录树${activePreset ? ` · 预设「${esc(activePreset.name)}」` : ''}</div>
           <div class="tree-stats-row">
             <span class="tree-ratio-num">${masteredLeaves} / ${totalLeaves}</span>
           </div>
           <div class="tree-global-bar"><i style="width:${pct}%"></i></div>
         </div>
         <div class="tree-header-actions">
+          ${hasHidden ? '<button type="button" class="subtle-btn" data-tree-show-all>恢复全部</button>' : ''}
           <button type="button" class="subtle-btn" data-tree-expand-all="${anyExpanded ? 'collapse' : 'expand'}">${anyExpanded ? '全部折叠' : '全部展开'}</button>
           <button type="button" class="subtle-btn" data-tree-new-root>+ 顶层板块</button>
         </div>
@@ -190,6 +193,11 @@ export function createTreeView(container, callbacks) {
   }
 
   container.addEventListener('click', e => {
+    const showAll = e.target.closest('[data-tree-show-all]')
+    if (showAll) {
+      callbacks.onShowAll?.()
+      return
+    }
     const newRoot = e.target.closest('[data-tree-new-root]')
     if (newRoot) {
       callbacks.onNewRoot()
@@ -230,13 +238,6 @@ export function createTreeView(container, callbacks) {
     if (addChild) {
       e.stopPropagation()
       callbacks.onAddChild(addChild.dataset.treeAdd)
-      return
-    }
-    const sessBtn = e.target.closest('[data-tree-session]')
-    if (sessBtn) {
-      e.stopPropagation()
-      const [nodeId, sessionId] = sessBtn.dataset.treeSession.split('::')
-      callbacks.onSelectSession(nodeId, sessionId)
       return
     }
     const row = e.target.closest('[data-tree-node]')

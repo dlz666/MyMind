@@ -2,22 +2,20 @@
 """MyMind 本地轻量服务（零第三方依赖，Python 3 标准库）。
 
 职责：
-1. 托管 web/ 静态前端
-2. 原子读写 data/graph.json（带包含树防环、先修 DAG 防环与 .bak 备份）
-3. 读写 data/ai-settings.json
-4. 直连本机 Antigravity（会话列表、项目配置、本地 transcript 讲解速览、唤起续聊）
-   与 ChatGPT Desktop（项目/链接、桌面端唤起、项目与本地导出对话检索及速览）
+1. 托管 web/ 静态前端与本机 Computer Modern 字体
+2. 原子读写 data/spaces/*.json（带包含树防环、先修 DAG 防环、ETag 冲突保护与 .bak 备份）
+3. 管理多独立分区（data/spaces.json）与排版偏好（data/settings.json）
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import urllib.parse
 import webbrowser
@@ -25,18 +23,13 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import chatgpt
-import chatgpt_share
-import gemini_share
-
 ROOT = Path(__file__).resolve().parent
 WEB_DIR = ROOT / "web"
 DATA_DIR = ROOT / "data"
 SPACES_INDEX = DATA_DIR / "spaces.json"
 SPACES_DIR = DATA_DIR / "spaces"
 GRAPH_FILE = DATA_DIR / "graph.json"
-GRAPH_BAK = DATA_DIR / "graph.json.bak"
-SETTINGS_FILE = DATA_DIR / "ai-settings.json"
+SETTINGS_FILE = DATA_DIR / "settings.json"
 
 SAFE_SPACE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 VALID_THEMES = ("stem", "humanities", "arts", "minimal")
@@ -53,17 +46,10 @@ EMPTY_GRAPH = {
     "goals": [],
     "nodes": [],
     "edges": [],
+    "hiddenNodeIds": [],
+    "viewPresets": [],
+    "activePresetId": None,
 }
-
-SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,128}$")
-USER_REQ_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
-AGY_ROW_RE = re.compile(
-    r"^(?P<id>[0-9a-fA-F-]{8,64})\s+"
-    r"(?P<size>\d+(?:\.\d+)?\s*[KMGTP]?B)\s+"
-    r"(?P<modified>\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s+"
-    r"(?P<status>\S+)\s+"
-    r"(?P<title>.+?)\s*$"
-)
 
 USER_FONTS_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts"
 ALLOWED_LOCAL_FONTS = {
@@ -74,24 +60,15 @@ ALLOWED_LOCAL_FONTS = {
 }
 
 DEFAULT_SETTINGS = {
-    "antigravity": {
-        "cliPath": "agy",
-        "dataDir": "~/.gemini/antigravity",
-        "defaultProject": "MyMind",
-        "openMode": "desktop",
-    },
-    "chatgpt": {
-        "desktopApp": "auto",
-        "exportJsonPath": "",
-        "projects": [
-            {"name": "CS & AI Study", "url": "https://chatgpt.com/"}
-        ],
+    "layout": {
+        "preset": "hierarchy-up",
+        "rootArrangement": "row",
+        "spacing": 1.05,
+        "padding": 1.0,
+        "preserveOrder": True,
+        "autoLayoutOnSwitch": False,
     },
 }
-
-
-def expand_path(raw: str) -> Path:
-    return Path(os.path.expandvars(os.path.expanduser(raw))).resolve()
 
 
 def read_json(path: Path, fallback: dict) -> dict:
@@ -107,6 +84,22 @@ def write_json_atomic(path: Path, payload: dict, backup: Path | None = None) -> 
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+def graph_etag(graph: dict) -> str:
+    raw = json.dumps(graph, ensure_ascii=False).encode("utf-8")
+    return '"' + hashlib.sha256(raw).hexdigest() + '"'
+
+
+class GraphConflict(ValueError):
+    pass
+
+
+def save_graph(path: Path, graph: dict, expected: str | None) -> None:
+    validate_graph(graph)
+    if expected and graph_etag(read_json(path, EMPTY_GRAPH)) != expected:
+        raise GraphConflict("图谱已在别处更新，本次未保存。请先导出需要保留的修改，再刷新页面。")
+    write_json_atomic(path, graph, backup=path.with_suffix(".json.bak"))
 
 
 def validate_graph(graph: dict) -> None:
@@ -130,6 +123,9 @@ def validate_graph(graph: dict) -> None:
             raise ValueError(f"存在重复节点 id：{nid}")
         if not isinstance(name, str) or not name.strip():
             raise ValueError(f"节点 {nid} 名称不能为空")
+        aliases = node.get("aliases", [])
+        if not isinstance(aliases, list) or not all(isinstance(a, str) and a.strip() for a in aliases):
+            raise ValueError(f"节点 {name} 的别名应为非空字符串列表")
         if node.get("level") not in (0, 1, 2):
             raise ValueError(f"节点 {name} 掌握度非法")
         by_id[nid] = node
@@ -224,286 +220,9 @@ def make_space_id(name: str, existing: set[str]) -> str:
 def load_settings() -> dict:
     data = read_json(SETTINGS_FILE, DEFAULT_SETTINGS)
     merged = json.loads(json.dumps(DEFAULT_SETTINGS))
-    for k in ("antigravity", "chatgpt"):
-        if isinstance(data.get(k), dict):
-            merged[k].update(data[k])
+    if isinstance(data.get("layout"), dict):
+        merged["layout"].update(data["layout"])
     return merged
-
-
-def extract_user_text(raw: str) -> str:
-    m = USER_REQ_RE.search(raw)
-    text = m.group(1) if m else raw
-    return text.strip()
-
-
-def transcript_has_readable_messages(transcript_path: Path) -> bool:
-    try:
-        with transcript_path.open("r", encoding="utf-8", errors="replace") as fh:
-            for i, line in enumerate(fh):
-                if i > 40:
-                    break
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if entry.get("type") in ("USER_INPUT", "PLANNER_RESPONSE"):
-                    content = entry.get("content")
-                    if isinstance(content, str) and content.strip():
-                        return True
-    except OSError:
-        pass
-    return False
-
-
-def first_prompt_from_transcript(transcript_path: Path) -> str:
-    try:
-        with transcript_path.open("r", encoding="utf-8", errors="replace") as fh:
-            for i, line in enumerate(fh):
-                if i > 20:
-                    break
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if entry.get("type") == "USER_INPUT" and isinstance(entry.get("content"), str):
-                    text = extract_user_text(entry["content"])
-                    if text:
-                        first_line = text.splitlines()[0].strip()
-                        return first_line[:60] + ("…" if len(first_line) > 60 else "")
-    except OSError:
-        pass
-    return "(未命名会话)"
-
-
-def list_antigravity_sessions(settings: dict) -> dict:
-    ag_cfg = settings["antigravity"]
-    cli = ag_cfg.get("cliPath") or "agy"
-    data_dir = expand_path(ag_cfg.get("dataDir") or "~/.gemini/antigravity")
-    brain_dir = data_dir / "brain"
-
-    sessions: dict[str, dict] = {}
-    cli_error = None
-
-    # 1. 官方 agy CLI 列表
-    try:
-        proc = subprocess.run(
-            [cli, "conversations", "list", "--sort", "age", "--limit", "0"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=8,
-        )
-        if proc.returncode == 0:
-            for line in proc.stdout.splitlines():
-                m = AGY_ROW_RE.match(line.strip())
-                if not m:
-                    continue
-                cid = m.group("id")
-                sessions[cid] = {
-                    "id": cid,
-                    "title": m.group("title").strip(),
-                    "modified": m.group("modified").strip(),
-                    "size": m.group("size").strip(),
-                    "status": m.group("status").strip(),
-                    "source": "cli",
-                    "hasTranscript": False,
-                }
-        else:
-            cli_error = (proc.stderr or proc.stdout).strip() or f"agy 退出码 {proc.returncode}"
-    except FileNotFoundError:
-        cli_error = f"未找到 {cli} 命令"
-    except Exception as exc:
-        cli_error = str(exc)
-
-    # 2. 合并本地 brain/<uuid>/transcript.jsonl（覆盖桌面端与最新会话）
-    if brain_dir.is_dir():
-        for entry in brain_dir.iterdir():
-            if not entry.is_dir() or not SAFE_ID_RE.match(entry.name):
-                continue
-            transcript = entry / ".system_generated" / "logs" / "transcript.jsonl"
-            if not transcript.is_file():
-                continue
-            cid = entry.name
-            mtime = datetime.datetime.fromtimestamp(transcript.stat().st_mtime)
-            mtime_str = mtime.strftime("%Y-%m-%d %H:%M")
-            size_kb = max(1, round(transcript.stat().st_size / 1024))
-            has_readable = transcript_has_readable_messages(transcript)
-            if cid in sessions:
-                sessions[cid]["hasTranscript"] = has_readable
-                if sessions[cid]["title"] in ("", "(untitled)") and has_readable:
-                    sessions[cid]["title"] = first_prompt_from_transcript(transcript)
-                if mtime_str > sessions[cid]["modified"]:
-                    sessions[cid]["modified"] = mtime_str
-            elif has_readable:
-                sessions[cid] = {
-                    "id": cid,
-                    "title": first_prompt_from_transcript(transcript),
-                    "modified": mtime_str,
-                    "size": f"{size_kb} KB",
-                    "status": "local",
-                    "source": "brain",
-                    "hasTranscript": True,
-                }
-
-    items = sorted(sessions.values(), key=lambda x: x["modified"], reverse=True)
-
-    # 读取本地可用项目提示
-    projects: list[str] = []
-    default_proj = (ag_cfg.get("defaultProject") or "").strip()
-    if default_proj:
-        projects.append(default_proj)
-    if ROOT.name not in projects:
-        projects.append(ROOT.name)
-    cli_settings_path = Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
-    if cli_settings_path.is_file():
-        try:
-            cli_cfg = json.loads(cli_settings_path.read_text(encoding="utf-8"))
-            for key in ("defaultProject", "project"):
-                val = cli_cfg.get(key)
-                if isinstance(val, str) and val.strip() and val.strip() not in projects:
-                    projects.append(val.strip())
-        except Exception:
-            pass
-
-    return {
-        "sessions": items,
-        "projects": projects,
-        "defaultProject": default_proj or ROOT.name,
-        "openMode": ag_cfg.get("openMode", "desktop"),
-        "cliWarning": cli_error,
-    }
-
-
-def preview_antigravity_session(settings: dict, session_id: str) -> dict:
-    if not SAFE_ID_RE.match(session_id):
-        raise ValueError("会话 ID 格式非法")
-    data_dir = expand_path(settings["antigravity"].get("dataDir") or "~/.gemini/antigravity")
-    conv_dir = data_dir / "brain" / session_id
-    transcript = conv_dir / ".system_generated" / "logs" / "transcript.jsonl"
-    if not transcript.is_file():
-        full_transcript = conv_dir / ".system_generated" / "logs" / "transcript_full.jsonl"
-        transcript = full_transcript if full_transcript.is_file() else transcript
-
-    messages: list[dict] = []
-    artifacts: list[dict] = []
-
-    if conv_dir.is_dir():
-        for md in sorted(conv_dir.glob("*.md")):
-            artifacts.append({"name": md.name, "size": md.stat().st_size})
-
-    if transcript.is_file():
-        with transcript.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                etype = entry.get("type")
-                content = entry.get("content")
-                if not isinstance(content, str) or not content.strip():
-                    continue
-                created = entry.get("created_at", "")
-                if etype == "USER_INPUT":
-                    text = extract_user_text(content)
-                    if text:
-                        messages.append({"role": "user", "text": text, "time": created})
-                elif etype == "PLANNER_RESPONSE":
-                    messages.append({"role": "assistant", "text": content.strip(), "time": created})
-
-    return {
-        "sessionId": session_id,
-        "found": transcript.is_file(),
-        "messages": messages,
-        "artifacts": artifacts,
-    }
-
-
-def detect_windows_app_id(keyword: str) -> str | None:
-    if os.name != "nt":
-        return None
-    try:
-        proc = subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f"Get-StartApps | Where-Object {{ $_.Name -like '*{keyword}*' }} | Select-Object -First 1 -ExpandProperty AppID",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        app_id = proc.stdout.strip()
-        return app_id or None
-    except Exception:
-        return None
-
-
-def launch_windows_uwp_or_app(app_ref: str) -> None:
-    if os.name != "nt":
-        raise RuntimeError("当前仅实现 Windows 桌面应用唤起")
-    if Path(app_ref).exists():
-        subprocess.Popen([app_ref], close_fds=True)
-    else:
-        subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{app_ref}"], close_fds=True)
-
-
-def open_antigravity_session(settings: dict, body: dict) -> dict:
-    session_id = (body.get("sessionId") or "").strip()
-    project = (body.get("project") or settings["antigravity"].get("defaultProject") or "").strip()
-    mode = (body.get("mode") or settings["antigravity"].get("openMode") or "desktop").strip()
-
-    if session_id and not SAFE_ID_RE.match(session_id):
-        raise ValueError("Antigravity 会话 ID 格式非法")
-
-    if mode == "terminal":
-        cli = settings["antigravity"].get("cliPath") or "agy"
-        cmd_parts = [cli]
-        if session_id:
-            cmd_parts += ["--resume", session_id]
-        if project:
-            cmd_parts += ["--project", project]
-        if os.name == "nt":
-            ps_cmd = " ".join(f'"{p}"' if " " in p else p for p in cmd_parts)
-            subprocess.Popen(
-                ["powershell", "-NoProfile", "-Command", f"Start-Process powershell -ArgumentList '-NoExit','-Command','{ps_cmd}'"],
-                close_fds=True,
-            )
-        else:
-            subprocess.Popen(cmd_parts, close_fds=True)
-        return {"ok": True, "mode": "terminal", "message": "已在新终端拉起 Antigravity 会话"}
-
-    # 桌面端 App 唤起
-    app_id = detect_windows_app_id("Antigravity") or "electron.app.Antigravity"
-    launch_windows_uwp_or_app(app_id)
-    return {
-        "ok": True,
-        "mode": "desktop",
-        "message": "已唤起 Antigravity 桌面端（已复制会话 ID，可在侧栏或 @ 引用中快速定位）",
-    }
-
-
-def open_chatgpt_session(settings: dict, body: dict) -> dict:
-    url = (body.get("url") or "").strip()
-    open_desktop = bool(body.get("openDesktop"))
-
-    if open_desktop:
-        cfg_app = (settings["chatgpt"].get("desktopApp") or "auto").strip()
-        app_ref = detect_windows_app_id("ChatGPT") if cfg_app == "auto" else cfg_app
-        if not app_ref:
-            raise RuntimeError("未检测到本机 ChatGPT Desktop，请在设置中指定路径或改用网页链接打开")
-        launch_windows_uwp_or_app(app_ref)
-        return {"ok": True, "message": "已唤起本机 ChatGPT Desktop"}
-
-    if url:
-        parsed = urllib.parse.urlparse(url)
-        if parsed.scheme not in ("http", "https"):
-            raise ValueError("仅支持打开 http/https 会话链接")
-        webbrowser.open(url)
-        return {"ok": True, "message": "已在浏览器打开 ChatGPT 会话"}
-
-    raise ValueError("未提供可打开的链接或桌面端目标")
 
 
 class MyMindHandler(SimpleHTTPRequestHandler):
@@ -511,7 +230,6 @@ class MyMindHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(WEB_DIR), **kwargs)
 
     def log_message(self, fmt: str, *args) -> None:
-        # 仅记录接口错误或简短日志，避免刷屏
         if args and str(args[1]).startswith(("4", "5")):
             super().log_message(fmt, *args)
 
@@ -519,9 +237,11 @@ class MyMindHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
-    def send_json(self, status: int, payload: dict) -> None:
+    def send_json(self, status: int, payload: dict, etag: str = "") -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
@@ -570,7 +290,7 @@ class MyMindHandler(SimpleHTTPRequestHandler):
                 sid = urllib.parse.unquote(m_sp_graph.group(1))
                 gpath = space_graph_path(sid)
                 data = read_json(gpath, EMPTY_GRAPH)
-                self.send_json(HTTPStatus.OK, data)
+                self.send_json(HTTPStatus.OK, data, graph_etag(data))
             except ValueError as exc:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             except Exception as exc:
@@ -594,63 +314,6 @@ class MyMindHandler(SimpleHTTPRequestHandler):
                 self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"读取配置失败：{exc}"})
             return
 
-        if path == "/api/ai/antigravity/sessions":
-            try:
-                self.send_json(HTTPStatus.OK, list_antigravity_sessions(load_settings()))
-            except Exception as exc:
-                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
-            return
-
-        m_ag = re.fullmatch(r"/api/ai/antigravity/sessions/([^/]+)/preview", path)
-        if m_ag:
-            try:
-                sid = urllib.parse.unquote(m_ag.group(1))
-                self.send_json(HTTPStatus.OK, preview_antigravity_session(load_settings(), sid))
-            except ValueError as exc:
-                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            except Exception as exc:
-                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
-            return
-
-        if path == "/api/ai/gemini/sessions":
-            params = dict(urllib.parse.parse_qsl(parsed.query))
-            try:
-                graph = read_json(space_graph_path(params.get("space", "")), EMPTY_GRAPH)
-                self.send_json(HTTPStatus.OK, gemini_share.search(graph, params.get("q", "")))
-            except (ValueError, OSError) as exc:
-                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
-
-        gem = re.fullmatch(r"/api/ai/gemini/sessions/([^/]+)/preview", path)
-        if gem:
-            data = gemini_share.cached(urllib.parse.unquote(gem[1]))
-            self.send_json(HTTPStatus.OK, {"messages": data.get("messages", [])})
-            return
-
-        if path == "/api/ai/chatgpt/sessions":
-            try:
-                params = dict(urllib.parse.parse_qsl(parsed.query))
-                bound = []
-                if params.get("space"):
-                    graph = read_json(space_graph_path(params["space"]), EMPTY_GRAPH)
-                    bound = [s for node in graph["nodes"] for s in node.get("sessions", [])
-                             if s.get("provider") == "chatgpt"]
-                result = chatgpt.list_sessions(load_settings(), params.get("q", ""),
-                                               params.get("project", ""), max(0, int(params.get("offset", 0))), bound)
-                self.send_json(HTTPStatus.OK, result)
-            except Exception as exc:
-                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
-            return
-
-        m_gpt = re.fullmatch(r"/api/ai/chatgpt/sessions/([^/]+)/preview", path)
-        if m_gpt:
-            try:
-                sid = urllib.parse.unquote(m_gpt.group(1))
-                self.send_json(HTTPStatus.OK, chatgpt.preview(load_settings(), sid))
-            except Exception as exc:
-                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
-            return
-
         super().do_GET()
 
     def do_PUT(self) -> None:
@@ -663,10 +326,11 @@ class MyMindHandler(SimpleHTTPRequestHandler):
                 sid = urllib.parse.unquote(m_sp_graph.group(1))
                 gpath = space_graph_path(sid)
                 graph = self.read_body_json()
-                validate_graph(graph)
-                write_json_atomic(gpath, graph, backup=gpath.with_suffix(".json.bak"))
+                save_graph(gpath, graph, self.headers.get("If-Match"))
                 now = datetime.datetime.now().strftime("%H:%M:%S")
-                self.send_json(HTTPStatus.OK, {"ok": True, "savedAt": now})
+                self.send_json(HTTPStatus.OK, {"ok": True, "savedAt": now}, graph_etag(graph))
+            except GraphConflict as exc:
+                self.send_json(HTTPStatus.PRECONDITION_FAILED, {"error": str(exc)})
             except ValueError as exc:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             except Exception as exc:
@@ -724,7 +388,10 @@ class MyMindHandler(SimpleHTTPRequestHandler):
                 body = self.read_body_json()
                 if not isinstance(body, dict):
                     raise ValueError("配置必须是 JSON 对象")
-                write_json_atomic(SETTINGS_FILE, body)
+                merged = load_settings()
+                if isinstance(body.get("layout"), dict):
+                    merged["layout"].update(body["layout"])
+                write_json_atomic(SETTINGS_FILE, merged)
                 self.send_json(HTTPStatus.OK, {"ok": True})
             except ValueError as exc:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -732,31 +399,6 @@ class MyMindHandler(SimpleHTTPRequestHandler):
                 self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"保存配置失败：{exc}"})
             return
 
-        self.send_json(HTTPStatus.NOT_FOUND, {"error": "未找到接口"})
-
-    def do_DELETE(self) -> None:
-        path = urllib.parse.urlparse(self.path).path
-        m_sp = re.fullmatch(r"/api/spaces/([^/]+)", path)
-        if m_sp:
-            try:
-                spaces = ensure_spaces_initialized()
-                sid = urllib.parse.unquote(m_sp.group(1))
-                if len(spaces) <= 1:
-                    raise ValueError("至少需要保留一个分区")
-                next_spaces = [s for s in spaces if s["id"] != sid]
-                if len(next_spaces) == len(spaces):
-                    self.send_json(HTTPStatus.NOT_FOUND, {"error": "未找到该分区"})
-                    return
-                gpath = space_graph_path(sid)
-                if gpath.exists():
-                    shutil.move(str(gpath), str(gpath.with_suffix(".json.bak")))
-                save_spaces_index(next_spaces)
-                self.send_json(HTTPStatus.OK, {"ok": True, "spaces": next_spaces})
-            except ValueError as exc:
-                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            except Exception as exc:
-                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"删除分区失败：{exc}"})
-            return
         self.send_json(HTTPStatus.NOT_FOUND, {"error": "未找到接口"})
 
     def do_POST(self) -> None:
@@ -784,38 +426,6 @@ class MyMindHandler(SimpleHTTPRequestHandler):
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             except Exception as exc:
                 self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"创建分区失败：{exc}"})
-            return
-
-        if path == "/api/ai/antigravity/open":
-            try:
-                res = open_antigravity_session(load_settings(), self.read_body_json())
-                self.send_json(HTTPStatus.OK, res)
-            except ValueError as exc:
-                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            except Exception as exc:
-                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
-            return
-
-        if path in ("/api/ai/chatgpt/share", "/api/ai/gemini/share"):
-            try:
-                body = self.read_body_json()
-                reader = gemini_share if path == "/api/ai/gemini/share" else chatgpt_share
-                data = reader.fetch(body.get("url", ""))
-                self.send_json(HTTPStatus.OK, data)
-            except ValueError as exc:
-                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            except (OSError, TypeError, AttributeError, RecursionError):
-                self.send_json(HTTPStatus.BAD_GATEWAY, {"error": "分享页暂时不可读，可直接绑定链接或粘贴摘录。"})
-            return
-
-        if path == "/api/ai/chatgpt/open":
-            try:
-                res = open_chatgpt_session(load_settings(), self.read_body_json())
-                self.send_json(HTTPStatus.OK, res)
-            except ValueError as exc:
-                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            except Exception as exc:
-                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
             return
 
         self.send_json(HTTPStatus.NOT_FOUND, {"error": "未找到接口"})
@@ -857,21 +467,21 @@ def main() -> None:
         print(f"错误：未找到前端目录 {WEB_DIR}", file=sys.stderr)
         sys.exit(1)
 
-    server = ThreadingHTTPServer((args.host, args.port), MyMindHandler)
+    srv = ThreadingHTTPServer((args.host, args.port), MyMindHandler)
     url = f"http://{args.host}:{args.port}"
     print(f"MyMind 已启动：{url}")
-    print(f"图谱数据文件：{GRAPH_FILE}")
+    print(f"分区图谱目录：{SPACES_DIR}")
     print("按 Ctrl+C 停止服务。")
 
     if args.open:
         webbrowser.open(url)
 
     try:
-        server.serve_forever()
+        srv.serve_forever()
     except KeyboardInterrupt:
         print("\nMyMind 服务已停止。")
     finally:
-        server.server_close()
+        srv.server_close()
 
 
 if __name__ == "__main__":

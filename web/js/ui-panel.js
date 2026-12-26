@@ -1,32 +1,37 @@
-// 极简悬浮 UI 管理：左上胶囊、层级尺、右侧按需节点详情卡、附着 Session 绑定器与本地讲解速览。
+// 极简悬浮 UI 管理：左上胶囊、层级尺、右侧按需节点详情卡、树状显隐预设与排版设置。
 
 import {
   createSpace,
   deleteSpace,
-  fetchAntigravitySessions,
   loadSettings,
-  openAntigravitySession,
-  openChatGptSession,
-  previewAntigravitySession,
-  previewChatGptSession,
-  previewGeminiSession,
-  readGeminiShare,
-  readChatGptShare,
   saveSettings,
   updateSpace,
 } from './api.js'
-import { arrangeContainer, findSlotForNewNode, recenterAncestors, syncLayout } from './layout.js'
-import { createGeminiPicker, geminiLink } from './gemini.js'
-import { createChatGptPicker, shareLink } from './chatgpt-picker.js'
+import {
+  arrangeContainer,
+  autoLayoutGraph,
+  findSlotForNewNode,
+  getLayoutPresetName,
+  LAYOUT_PRESET_META,
+  recenterAll,
+  recenterAncestors,
+  ROOT_ARRANGEMENT_META,
+} from './layout.js'
 import { THEME_META } from './renderer.js'
 import {
+  applyPositions,
   canSetParent,
+  capturePositions,
+  DEFAULT_LAYOUT_SETTINGS,
   getAncestors,
-  getGoalAnalysis,
+  getNodeCheckState,
+  isNodeVisible,
   LEVEL_LABELS,
+  normalizeLayoutSettings,
   rebuildIndex,
   removeNodeAndSubtree,
-  sessionTag,
+  setHiddenNodeIds,
+  setNodeVisibility,
   TAG_COLORS,
   uid,
   wouldCreatePrereqCycle,
@@ -40,24 +45,6 @@ function esc(str) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
-}
-
-// 轻量安全文本格式化（支持代码块、行内代码与换行）
-function formatSafeMarkdown(text) {
-  const parts = String(text || '').split(/```(?:[\w+-]*\n)?([\s\S]*?)```/g)
-  let html = ''
-  for (let i = 0; i < parts.length; i++) {
-    if (i % 2 === 1) {
-      html += `<pre>${esc(parts[i].trim())}</pre>`
-    } else {
-      const safe = esc(parts[i])
-        .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-        .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-        .replace(/\n/g, '<br>')
-      html += safe
-    }
-  }
-  return html
 }
 
 let toastTimer = null
@@ -87,9 +74,9 @@ export function createUI(ctx) {
     const themeLabel = id => THEME_META.find(t => t.id === id)?.name || id
     const cur = store.spaces.find(s => s.id === store.activeSpaceId) || store.spaces[0]
     if (cur) {
-      spaceTrigger.innerHTML = `<span class="sp-badge">${esc(cur.icon || cur.name[0])}</span>
-        <span class="sp-cur-name">${esc(cur.name)}</span>
-        <span class="sp-caret">▾</span>`
+      spaceTrigger.innerHTML = `<span class="sp-badge">${esc(cur.icon || cur.name[0])}</span>${
+        cur.showLabel ? `<span class="sp-cur-name">${esc(cur.name)}</span>` : ''
+      }<span class="sp-caret">▾</span>`
       spaceTrigger.title = `当前分区：${cur.name} · ${themeLabel(cur.theme)}（点击切换）`
     }
     $('space-list').innerHTML = store.spaces
@@ -100,7 +87,6 @@ export function createUI(ctx) {
           <span class="sp-opt-icon">${esc(sp.icon || sp.name[0])}</span>
           <span class="sp-opt-info">
             <span class="sp-opt-name">${esc(sp.name)}</span>
-            <span class="sp-opt-theme">${esc(themeLabel(sp.theme))}</span>
           </span>
           ${active ? '<span class="sp-opt-check">✓</span>' : ''}
         </button>`
@@ -143,9 +129,9 @@ export function createUI(ctx) {
           <input type="text" class="sp-edit-icon" value="${esc(sp.icon || sp.name[0])}" maxlength="2" aria-label="简字">
           <input type="text" class="sp-edit-name" value="${esc(sp.name)}" maxlength="24" aria-label="分区名">
           <select class="sp-edit-theme" aria-label="分区主题">${optsHtml(sp.theme)}</select>
-          <label class="sp-label-toggle" title="在左侧栏显示下方小字">
+          <label class="sp-label-toggle" title="在顶栏按钮旁显示分区名称">
             <input type="checkbox" class="sp-edit-show-label" ${sp.showLabel ? 'checked' : ''}>
-            <span>小字</span>
+            <span>名称</span>
           </label>
           <button type="button" class="subtle-btn" data-sp-save="${esc(sp.id)}">应用</button>
           <button type="button" class="icon-btn" data-sp-del="${esc(sp.id)}" title="删除分区" ${store.spaces.length <= 1 ? 'disabled' : ''}>×</button>
@@ -234,49 +220,401 @@ export function createUI(ctx) {
     btn.addEventListener('click', () => btn.closest('dialog')?.close())
   })
 
-  // 左上主线聚焦切换器
-  function renderGoalControls() {
-    const sel = $('goal-select')
-    const cur = store.activeGoalId || ''
-    const opts = ['<option value="">全部图谱</option>']
-    for (const g of store.graph.goals) {
-      opts.push(`<option value="${esc(g.id)}" ${g.id === cur ? 'selected' : ''}>主线 · ${esc(g.name)}</option>`)
-    }
-    sel.innerHTML = opts.join('')
+  // 左上显示筛选与视角预设触发器 + 树状显隐弹窗
+  const vfCollapsed = new Set()
 
-    const info = store.activeGoalId ? getGoalAnalysis(store, store.activeGoalId) : null
-    $('btn-goal-clear').hidden = !info
-    const nextBtn = $('btn-goal-next')
-    if (info) {
-      const first = info.nextSteps[0]
-      nextBtn.hidden = false
-      nextBtn.textContent = first
-        ? `${info.mastered}/${info.total} · 下一步：${first.name}`
-        : `${info.mastered}/${info.total} · 已全部点亮`
-      nextBtn.onclick = () => {
-        if (first) {
-          store.selectedId = first.id
-          store.selectedSessionId = null
-          renderInspector()
-          flyToNode(first.id, true)
-        }
-      }
+  function countVisibleLeaves() {
+    let total = 0
+    let visible = 0
+    for (const n of store.graph.nodes) {
+      if ((store.childrenOf.get(n.id) || []).length) continue
+      total++
+      if (isNodeVisible(store, n.id)) visible++
+    }
+    return { visible, total }
+  }
+
+  function renderGoalControls() {
+    const labelEl = $('view-filter-label')
+    const triggerBtn = $('btn-view-filter')
+    const { visible, total } = countVisibleLeaves()
+    const hasHidden = store.hiddenSet.size > 0
+    const activePreset = store.graph.activePresetId
+      ? (store.graph.viewPresets || []).find(p => p.id === store.graph.activePresetId)
+      : null
+
+    if (activePreset) {
+      labelEl.textContent = activePreset.name
+    } else if (hasHidden) {
+      labelEl.textContent = `已显 ${visible}/${total}`
     } else {
-      nextBtn.hidden = true
+      labelEl.textContent = '全部图谱'
+    }
+    triggerBtn.classList.toggle('has-filter', Boolean(activePreset || hasHidden))
+    $('btn-goal-clear').hidden = !(activePreset || hasHidden)
+  }
+
+  function ensureSelectionVisible() {
+    if (store.selectedId && !isNodeVisible(store, store.selectedId)) {
+      store.selectedId = null
+      renderInspector()
     }
   }
 
-  $('goal-select').addEventListener('change', () => {
-    store.activeGoalId = $('goal-select').value || null
+  function refreshAfterVisibilityChange(allowAutoLayout = true) {
+    if (allowAutoLayout && store.layoutSettings?.autoLayoutOnSwitch) {
+      autoLayoutGraph(store)
+    } else {
+      recenterAll(store)
+    }
+  }
+
+  function restoreAllVisible(animate = true) {
+    if (store.graph.fullLayoutBackup) {
+      applyPositions(store, store.graph.fullLayoutBackup)
+      store.graph.fullLayoutBackup = null
+    }
+    setHiddenNodeIds(store, [], null)
+    refreshAfterVisibilityChange(true)
     renderGoalControls()
-    onViewChanged()
+    if ($('visibility-dialog').open) renderVisibilityDialog()
+    onGraphChanged()
+    fitAll(animate)
+  }
+
+  function applyViewPreset(presetId) {
+    const preset = (store.graph.viewPresets || []).find(p => p.id === presetId)
+    if (!preset) return
+    const hasSavedPos = Boolean(preset.positions)
+    if (hasSavedPos) {
+      if (!store.graph.fullLayoutBackup) {
+        store.graph.fullLayoutBackup = capturePositions(store)
+      }
+      applyPositions(store, preset.positions)
+    } else if (store.graph.fullLayoutBackup) {
+      applyPositions(store, store.graph.fullLayoutBackup)
+      store.graph.fullLayoutBackup = null
+    }
+    setHiddenNodeIds(store, preset.hiddenIds, preset.id)
+    ensureSelectionVisible()
+    // 预设自带保存坐标时尊重预设位置，否则按设置决定是否自动排版
+    refreshAfterVisibilityChange(!hasSavedPos)
+    renderGoalControls()
+    if ($('visibility-dialog').open) renderVisibilityDialog()
+    onGraphChanged()
+    fitAll(true)
+    showToast(`已切换预设「${preset.name}」`)
+  }
+
+  function countPresetVisibleLeaves(hiddenIds) {
+    const hSet = new Set(hiddenIds || [])
+    let total = 0
+    let vis = 0
+    for (const n of store.graph.nodes) {
+      if ((store.childrenOf.get(n.id) || []).length) continue
+      total++
+      let cur = n
+      let hidden = false
+      while (cur) {
+        if (hSet.has(cur.id)) {
+          hidden = true
+          break
+        }
+        cur = cur.parentId ? store.byId.get(cur.parentId) : null
+      }
+      if (!hidden) vis++
+    }
+    return { vis, total }
+  }
+
+  function renderVisibilityDialog() {
+    const presets = store.graph.viewPresets || []
+    const isAllActive = !store.graph.activePresetId && store.hiddenSet.size === 0
+    const { visible, total } = countVisibleLeaves()
+
+    // 1. 预设芯片列表 + 「+ 存为新预设」触发按钮
+    const presetChips = [
+      `<div class="vf-preset-chip ${isAllActive ? 'active' : ''}">
+        <button type="button" class="vf-preset-apply" data-vf-preset="__all__">
+          <span>全部图谱</span>
+          <span class="vf-preset-meta">${total}</span>
+        </button>
+      </div>`,
+    ]
+    for (const p of presets) {
+      const active = store.graph.activePresetId === p.id
+      const c = countPresetVisibleLeaves(p.hiddenIds)
+      const posMark = p.positions ? ' · 含布局' : ''
+      presetChips.push(`<div class="vf-preset-chip ${active ? 'active' : ''}">
+        <button type="button" class="vf-preset-apply" data-vf-preset="${esc(p.id)}" title="${esc(p.name)}（显示 ${c.vis}/${c.total}${posMark}）">
+          <span>${esc(p.name)}</span>
+          <span class="vf-preset-meta">${c.vis}/${c.total}</span>
+        </button>
+        <button type="button" class="vf-preset-act" data-vf-preset-update="${esc(p.id)}" title="用当前勾选与布局更新此预设">↻</button>
+        <button type="button" class="vf-preset-act" data-vf-preset-del="${esc(p.id)}" title="删除预设">×</button>
+      </div>`)
+    }
+    if ($('vf-preset-form').hidden) {
+      presetChips.push('<button type="button" class="vf-add-preset-btn" data-vf-new-preset>+ 存为新预设</button>')
+    }
+    $('vf-presets').innerHTML = presetChips.join('')
+
+    // 2. 交互式三态树状图
+    const query = ($('vf-search').value || '').trim().toLowerCase()
+    const matchCache = new Map()
+    function subtreeMatches(nodeId) {
+      if (!query) return true
+      if (matchCache.has(nodeId)) return matchCache.get(nodeId)
+      const n = store.byId.get(nodeId)
+      let ok = Boolean(n && n.name.toLowerCase().includes(query))
+      if (!ok) {
+        for (const c of store.childrenOf.get(nodeId) || []) {
+          if (subtreeMatches(c.id)) {
+            ok = true
+            break
+          }
+        }
+      }
+      matchCache.set(nodeId, ok)
+      return ok
+    }
+
+    const roots = [...(store.childrenOf.get(null) || [])].sort((a, b) => a.x - b.x)
+    const containerIds = store.graph.nodes
+      .filter(n => (store.childrenOf.get(n.id) || []).length > 0)
+      .map(n => n.id)
+    const anyExpanded = containerIds.some(id => !vfCollapsed.has(id))
+    $('vf-toggle-expand').textContent = anyExpanded ? '全部折叠' : '全部展开'
+
+    function countSubtreeVis(nodeId) {
+      const kids = store.childrenOf.get(nodeId) || []
+      if (!kids.length) return { v: isNodeVisible(store, nodeId) ? 1 : 0, t: 1 }
+      let v = 0
+      let t = 0
+      for (const c of kids) {
+        const sub = countSubtreeVis(c.id)
+        v += sub.v
+        t += sub.t
+      }
+      return { v, t }
+    }
+
+    function renderTreeBranch(nodes) {
+      const filtered = nodes.filter(n => subtreeMatches(n.id))
+      if (!filtered.length) return ''
+      return filtered
+        .map(node => {
+          const kids = [...(store.childrenOf.get(node.id) || [])].sort((a, b) => {
+            const ac = (store.childrenOf.get(a.id) || []).length > 0 ? 0 : 1
+            const bc = (store.childrenOf.get(b.id) || []).length > 0 ? 0 : 1
+            if (ac !== bc) return ac - bc
+            return b.y - a.y || a.x - b.x
+          })
+          const isContainer = kids.length > 0
+          const collapsed = isContainer && !query && vfCollapsed.has(node.id)
+          const checkState = getNodeCheckState(store, node.id)
+          const lit = store.effectiveStateOf.get(node.id) === 'mastered'
+          const subCount = isContainer ? countSubtreeVis(node.id) : null
+
+          return `<li class="vf-item ${collapsed ? 'collapsed' : ''}" role="treeitem">
+            <div class="vf-row ${isContainer ? 'is-container' : 'is-leaf'} ${checkState === 'unchecked' ? 'is-hidden' : ''}">
+              ${
+                isContainer
+                  ? `<button type="button" class="vf-chevron" data-vf-toggle="${esc(node.id)}" aria-label="展开或折叠">
+                      <svg viewBox="0 0 12 12"><path d="M3.5 2.5 8 6l-4.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>`
+                  : '<span class="vf-chevron-spacer"></span>'
+              }
+              <label class="vf-check-label">
+                <input type="checkbox" data-vf-check="${esc(node.id)}" ${checkState === 'checked' ? 'checked' : ''} data-indeterminate="${checkState === 'indeterminate' ? '1' : '0'}">
+                <span class="vf-status-dot ${lit ? 'lit' : ''}"></span>
+                <span class="vf-name">${esc(node.name)}</span>
+              </label>
+              ${subCount ? `<span class="vf-count">${subCount.v}/${subCount.t}</span>` : ''}
+            </div>
+            ${isContainer && !collapsed ? `<ul class="vf-branch">${renderTreeBranch(kids)}</ul>` : ''}
+          </li>`
+        })
+        .join('')
+    }
+
+    const treeEl = $('vf-tree')
+    if (!roots.length) {
+      treeEl.innerHTML = '<div class="sub-hint" style="padding:12px">当前分区暂无节点</div>'
+    } else {
+      const html = renderTreeBranch(roots)
+      treeEl.innerHTML = html ? `<ul>${html}</ul>` : '<div class="sub-hint" style="padding:12px">无匹配板块或知识点</div>'
+      treeEl.querySelectorAll('input[data-indeterminate="1"]').forEach(cb => {
+        cb.indeterminate = true
+      })
+    }
+
+    $('vf-summary').textContent = `当前显示 ${visible} / ${total} 个知识点`
+  }
+
+  function openVisibilityDialog() {
+    $('vf-search').value = ''
+    $('vf-preset-name').value = ''
+    $('vf-preset-form').hidden = true
+    renderVisibilityDialog()
+    $('visibility-dialog').showModal()
+  }
+
+  $('btn-view-filter').addEventListener('click', openVisibilityDialog)
+
+  $('visibility-dialog').addEventListener('click', e => {
+    if (e.target === $('visibility-dialog')) $('visibility-dialog').close()
   })
 
-  $('btn-goal-clear').addEventListener('click', () => {
-    store.activeGoalId = null
-    renderGoalControls()
-    onViewChanged()
+  $('btn-goal-clear').addEventListener('click', () => restoreAllVisible(true))
+
+  $('vf-search').addEventListener('input', () => renderVisibilityDialog())
+
+  $('vf-presets').addEventListener('click', e => {
+    const newBtn = e.target.closest('[data-vf-new-preset]')
+    if (newBtn) {
+      $('vf-preset-form').hidden = false
+      $('vf-preset-name').value = ''
+      renderVisibilityDialog()
+      $('vf-preset-name').focus()
+      return
+    }
+    const applyBtn = e.target.closest('[data-vf-preset]')
+    if (applyBtn) {
+      const pid = applyBtn.dataset.vfPreset
+      if (pid === '__all__') restoreAllVisible(true)
+      else applyViewPreset(pid)
+      return
+    }
+    const updBtn = e.target.closest('[data-vf-preset-update]')
+    if (updBtn) {
+      const preset = (store.graph.viewPresets || []).find(p => p.id === updBtn.dataset.vfPresetUpdate)
+      if (!preset) return
+      preset.hiddenIds = [...store.graph.hiddenNodeIds]
+      if (preset.positions || $('vf-save-positions').checked) {
+        preset.positions = capturePositions(store)
+      }
+      store.graph.activePresetId = preset.id
+      renderGoalControls()
+      renderVisibilityDialog()
+      onGraphChanged()
+      showToast(`已更新预设「${preset.name}」`)
+      return
+    }
+    const delBtn = e.target.closest('[data-vf-preset-del]')
+    if (delBtn) {
+      const pid = delBtn.dataset.vfPresetDel
+      const preset = (store.graph.viewPresets || []).find(p => p.id === pid)
+      if (!preset) return
+      store.graph.viewPresets = store.graph.viewPresets.filter(p => p.id !== pid)
+      if (store.graph.activePresetId === pid) store.graph.activePresetId = null
+      renderGoalControls()
+      renderVisibilityDialog()
+      onGraphChanged()
+      showToast(`已删除预设「${preset.name}」`)
+    }
   })
+
+  $('vf-preset-cancel').addEventListener('click', () => {
+    $('vf-preset-form').hidden = true
+    $('vf-preset-name').value = ''
+    renderVisibilityDialog()
+  })
+
+  $('vf-preset-form').addEventListener('submit', e => {
+    e.preventDefault()
+    const name = $('vf-preset-name').value.trim()
+    if (!name) {
+      showToast('请先输入预设名称')
+      $('vf-preset-name').focus()
+      return
+    }
+    const savePos = $('vf-save-positions').checked
+    const hiddenIds = [...store.graph.hiddenNodeIds]
+    const positions = savePos ? capturePositions(store) : null
+    store.graph.viewPresets ||= []
+    let preset = store.graph.viewPresets.find(p => p.name === name)
+    if (preset) {
+      preset.hiddenIds = hiddenIds
+      preset.positions = positions
+    } else {
+      preset = { id: uid('vp'), name, hiddenIds, positions }
+      store.graph.viewPresets.push(preset)
+    }
+    store.graph.activePresetId = preset.id
+    $('vf-preset-name').value = ''
+    $('vf-preset-form').hidden = true
+    renderGoalControls()
+    renderVisibilityDialog()
+    onGraphChanged()
+    showToast(`已保存预设「${name}」`)
+  })
+
+  $('vf-tree').addEventListener('click', e => {
+    const toggle = e.target.closest('[data-vf-toggle]')
+    if (!toggle) return
+    const id = toggle.dataset.vfToggle
+    if (vfCollapsed.has(id)) vfCollapsed.delete(id)
+    else vfCollapsed.add(id)
+    renderVisibilityDialog()
+  })
+
+  $('vf-tree').addEventListener('change', e => {
+    const cb = e.target.closest('input[data-vf-check]')
+    if (!cb) return
+    const nodeId = cb.dataset.vfCheck
+    setNodeVisibility(store, nodeId, cb.checked)
+    ensureSelectionVisible()
+    refreshAfterVisibilityChange(true)
+    renderGoalControls()
+    renderVisibilityDialog()
+    onGraphChanged()
+  })
+
+  $('visibility-dialog').addEventListener('click', e => {
+    const quick = e.target.closest('[data-vf-quick]')
+    if (!quick) return
+    const mode = quick.dataset.vfQuick
+    if (mode === 'all') {
+      setHiddenNodeIds(store, [], null)
+    } else if (mode === 'none') {
+      setHiddenNodeIds(store, store.graph.nodes.map(n => n.id), null)
+    } else if (mode === 'learned' || mode === 'unlearned') {
+      const wantLearned = mode === 'learned'
+      const hidden = []
+      for (const n of store.graph.nodes) {
+        if ((store.childrenOf.get(n.id) || []).length) continue
+        const isLit = n.level === 2
+        if (isLit !== wantLearned) hidden.push(n.id)
+      }
+      setHiddenNodeIds(store, hidden, null)
+      // 隐藏全部子节点都被隐藏的容器，保持状态干净一致
+      const extraHidden = new Set(store.graph.hiddenNodeIds)
+      for (const n of store.graph.nodes) {
+        if ((store.childrenOf.get(n.id) || []).length && !isNodeVisible(store, n.id)) {
+          extraHidden.add(n.id)
+        }
+      }
+      setHiddenNodeIds(store, [...extraHidden], null)
+    }
+    ensureSelectionVisible()
+    refreshAfterVisibilityChange(true)
+    renderGoalControls()
+    renderVisibilityDialog()
+    onGraphChanged()
+  })
+
+  $('vf-toggle-expand').addEventListener('click', () => {
+    const containerIds = store.graph.nodes
+      .filter(n => (store.childrenOf.get(n.id) || []).length > 0)
+      .map(n => n.id)
+    const anyExpanded = containerIds.some(id => !vfCollapsed.has(id))
+    if (anyExpanded) containerIds.forEach(id => vfCollapsed.add(id))
+    else vfCollapsed.clear()
+    renderVisibilityDialog()
+  })
+
+  $('vf-fit-btn').addEventListener('click', () => fitAll(true))
 
   // 左上面包屑
   function renderBreadcrumbs(pathNodes) {
@@ -338,7 +676,7 @@ export function createUI(ctx) {
     $('btn-minimap-toggle').textContent = collapsed ? '🗺' : '−'
   })
 
-  // 右侧按需浮卡：节点详情 vs 讲解 Session 速览
+  // 右侧按需浮卡：节点详情
   function renderInspector() {
     const aside = $('inspector')
     const node = store.selectedId ? store.byId.get(store.selectedId) : null
@@ -350,20 +688,6 @@ export function createUI(ctx) {
     aside.hidden = false
     document.body.classList.add('inspector-open')
 
-    const activeSession = store.selectedSessionId
-      ? node.sessions.find(s => s.id === store.selectedSessionId)
-      : null
-
-    if (activeSession) {
-      $('inspector-node').hidden = true
-      $('inspector-session').hidden = false
-      void renderSessionPreview(node, activeSession)
-      return
-    }
-
-    $('inspector-session').hidden = true
-    $('inspector-node').hidden = false
-
     const ancestors = getAncestors(store, node.id).slice(0, -1)
     $('node-path').textContent = ancestors.length ? ancestors.map(a => a.name).join(' / ') : '顶层板块'
     $('node-title').textContent = node.name
@@ -374,7 +698,8 @@ export function createUI(ctx) {
     if (stat?.isContainer) {
       $('leaf-mastery-box').hidden = true
       $('container-summary-box').hidden = false
-      $('container-count').textContent = `${stat.mastered} / ${stat.total} 已点亮`
+      const own = node.level === 2 ? '本身已学 · 子项 ' : ''
+      $('container-count').textContent = `${own}${stat.mastered} / ${stat.total} 已点亮`
       $('container-bar').style.width = `${Math.round(stat.ratio * 100)}%`
     } else {
       $('container-summary-box').hidden = true
@@ -401,27 +726,6 @@ export function createUI(ctx) {
           data-color="${c.value || ''}" title="${c.name}"
           style="${c.value ? `background:${c.value};border-color:${c.value}` : ''}"></button>`
     ).join('')
-
-    // 附着的 AI 讲解 Session
-    const sessBox = $('node-sessions')
-    if (!node.sessions.length) {
-      sessBox.innerHTML = '<div class="sub-hint">暂无附着讲解，可点击右上「+ 绑定讲解」挂接 Antigravity、ChatGPT 或 Gemini 对话。</div>'
-    } else {
-      sessBox.innerHTML = node.sessions
-        .map(s => {
-          const tag = sessionTag(s)
-          const sub = s.summary || s.project || s.projectName || s.updatedAt || s.url || s.sessionId
-          return `<div class="session-card" data-open-session="${esc(s.id)}">
-            <span class="provider-tag">${tag}</span>
-            <div class="session-card-main">
-              <div class="session-card-title">${esc(s.title)}</div>
-              <div class="session-card-sub">${esc(sub)}</div>
-            </div>
-            <button class="icon-btn" data-unbind-session="${esc(s.id)}" title="移除绑定">×</button>
-          </div>`
-        })
-        .join('')
-    }
 
     // 先修依赖芯片
     const prereqs = (store.prereqsOf.get(node.id) || []).map(id => store.byId.get(id)).filter(Boolean)
@@ -469,18 +773,6 @@ export function createUI(ctx) {
   // 右侧卡片交互事件
   $('btn-close-inspector').addEventListener('click', () => {
     store.selectedId = null
-    store.selectedSessionId = null
-    renderInspector()
-    onViewChanged()
-  })
-  $('btn-close-session').addEventListener('click', () => {
-    store.selectedId = null
-    store.selectedSessionId = null
-    renderInspector()
-    onViewChanged()
-  })
-  $('btn-back-to-node').addEventListener('click', () => {
-    store.selectedSessionId = null
     renderInspector()
     onViewChanged()
   })
@@ -516,34 +808,11 @@ export function createUI(ctx) {
     showToast('已局部整理该板块内部排布')
   })
 
-  $('node-sessions').addEventListener('click', e => {
-    const unbind = e.target.closest('button[data-unbind-session]')
-    const node = store.byId.get(store.selectedId)
-    if (!node) return
-    if (unbind) {
-      e.stopPropagation()
-      const sid = unbind.dataset.unbindSession
-      node.sessions = node.sessions.filter(s => s.id !== sid)
-      if (store.selectedSessionId === sid) store.selectedSessionId = null
-      rebuildIndex(store)
-      renderInspector()
-      onGraphChanged()
-      return
-    }
-    const card = e.target.closest('[data-open-session]')
-    if (card) {
-      store.selectedSessionId = card.dataset.openSession
-      renderInspector()
-      onViewChanged()
-    }
-  })
-
   $('inspector-node').addEventListener('click', e => {
     const jump = e.target.closest('[data-jump]')
     if (jump) {
       const targetId = jump.dataset.jump
       store.selectedId = targetId
-      store.selectedSessionId = null
       renderInspector()
       flyToNode(targetId, true)
       onViewChanged()
@@ -585,174 +854,6 @@ export function createUI(ctx) {
   $('btn-add-child').addEventListener('click', () => {
     if (store.selectedId) openNodeDialog(null, store.selectedId)
   })
-
-  // 附着 Session 本地讲解速览与跳回原工具
-  async function renderSessionPreview(node, session) {
-    const isAg = session.provider === 'antigravity'
-    const isGemini = session.provider === 'gemini'
-    const gemLink = isGemini && geminiLink(session.url)
-    const share = gemLink?.public ? gemLink : !isAg && shareLink(session.url)
-    const projectOnly = !share && !isAg && !session.sessionId && (!session.url || session.projectUrl === session.url)
-    const provider = isGemini ? 'GEMINI' : isAg ? 'ANTIGRAVITY' : 'CHATGPT'
-    $('pv-provider').textContent = provider + (share ? ' · 分享' : '')
-    $('pv-time').textContent = session.updatedAt || ''
-    $('pv-title').textContent = session.title || 'AI 讲解'
-    $('pv-project').textContent = isAg
-      ? `项目：${session.project || '默认项目'} · ID: ${session.sessionId.slice(0, 8)}…`
-      : session.projectName
-        ? `ChatGPT Project：${session.projectName}`
-        : session.url || 'ChatGPT 会话'
-
-    const sumEl = $('pv-summary')
-    sumEl.value = session.summary || ''
-    sumEl.oninput = () => {
-      session.summary = sumEl.value
-      onGraphChanged()
-    }
-
-    const actions = $('pv-actions')
-    if (isAg) {
-      actions.innerHTML = `
-        <button class="primary-btn" id="pv-open-ag-desktop">在 Antigravity 打开</button>
-        <button class="subtle-btn" id="pv-open-ag-term">终端 agy 续聊</button>
-        <button class="subtle-btn" id="pv-copy-id">复制 ID</button>
-      `
-      $('pv-open-ag-desktop').onclick = async () => {
-        try {
-          if (navigator.clipboard && session.sessionId) {
-            await navigator.clipboard.writeText(session.sessionId).catch(() => {})
-          }
-          const res = await openAntigravitySession({
-            sessionId: session.sessionId,
-            project: session.project,
-            mode: 'desktop',
-          })
-          showToast(res.message)
-        } catch (err) {
-          showToast(err.message)
-        }
-      }
-      $('pv-open-ag-term').onclick = async () => {
-        try {
-          const res = await openAntigravitySession({
-            sessionId: session.sessionId,
-            project: session.project,
-            mode: 'terminal',
-          })
-          showToast(res.message)
-        } catch (err) {
-          showToast(err.message)
-        }
-      }
-      $('pv-copy-id').onclick = async () => {
-        await navigator.clipboard?.writeText(session.sessionId).catch(() => {})
-        showToast('已复制会话 ID')
-      }
-    } else {
-      actions.innerHTML = `
-        ${session.url ? `<button class="primary-btn" id="pv-open-gpt-url">${share ? '打开分享页' : projectOnly ? '打开项目' : '打开对话'}</button>` : ''}
-        ${!projectOnly && session.projectUrl ? '<button class="subtle-btn" id="pv-open-project">所属项目</button>' : ''}
-        ${share ? '<button class="subtle-btn" id="pv-read-share">读取并缓存</button>'
-          : isGemini ? '' : '<button class="subtle-btn" id="pv-open-gpt-app">打开桌面端</button>'}
-      `
-      const projectBtn = $('pv-open-project')
-      if (projectBtn) projectBtn.onclick = () => openChatGptSession({ url: session.projectUrl }).catch(err => showToast(err.message))
-      const urlBtn = $('pv-open-gpt-url')
-      if (urlBtn) {
-        urlBtn.onclick = async () => {
-          try {
-            if (isGemini) {
-              if (gemLink) window.open(gemLink.url, '_blank', 'noopener,noreferrer')
-              return
-            }
-            const res = await openChatGptSession({ url: session.url, openDesktop: false })
-            showToast(res.message)
-          } catch (err) {
-            showToast(err.message)
-          }
-        }
-      }
-      if (share) $('pv-read-share').onclick = async e => {
-        const button = e.currentTarget
-        button.disabled = true
-        try {
-          const reader = isGemini ? readGeminiShare : readChatGptShare
-          const data = await reader(share.url)
-          if (store.selectedId !== node.id || store.selectedSessionId !== session.id) return
-          if (isGemini) session.sessionId = data.sessionId
-          if (data.title && (session.title === 'ChatGPT 讲解' || session.title.startsWith('分享对话 · ') || session.title.startsWith('Gemini · '))) {
-            session.title = data.title
-          }
-          if (isGemini || data.title) onGraphChanged()
-          showToast(data.count ? '已更新本机缓存' : '未读到正文，仍可打开分享页。')
-          renderInspector()
-        } catch (err) {
-          showToast(err.message)
-        } finally {
-          button.disabled = false
-        }
-      }
-      if (!share && !isGemini) $('pv-open-gpt-app').onclick = async () => {
-        try {
-          const res = await openChatGptSession({ openDesktop: true })
-          showToast(res.message)
-        } catch (err) {
-          showToast(err.message)
-        }
-      }
-    }
-
-    const box = $('pv-transcript')
-    if (isGemini && !share) {
-      $('pv-msg-count').textContent = ''
-      box.textContent = '私人对话请在已登录 Gemini 的浏览器中打开。可在上方填写摘录。'
-      return
-    }
-    if (projectOnly) {
-      $('pv-msg-count').textContent = ''
-      box.textContent = session.url ? '已绑定整个项目。若要速览具体对话，请再绑定项目中的会话。'
-        : '此项目没有可用链接。可在本地 AI 设置中配置项目网址后重新绑定。'
-      return
-    }
-    $('pv-msg-count').textContent = '加载中…'
-    box.innerHTML = '<div class="sub-hint">正在读取本地讲解记录…</div>'
-
-    try {
-      const id = isGemini ? session.sessionId : share?.id || session.sessionId
-      const preview = isGemini ? previewGeminiSession : isAg ? previewAntigravitySession : previewChatGptSession
-      const res = id ? await preview(id) : { messages: [] }
-
-      // 防止异步返回时用户已切换别的节点/会话
-      if (store.selectedId !== node.id || store.selectedSessionId !== session.id) return
-
-      const msgs = res.messages || []
-      if (share && msgs.length) $('pv-read-share').textContent = '更新缓存'
-      $('pv-msg-count').textContent = msgs.length ? `${msgs.length} 条记录` : ''
-      if (!msgs.length) {
-        if (share) {
-          box.textContent = '已绑定分享链接。可打开分享页，或点击「读取并缓存」尝试保存公开正文。'
-          return
-        }
-        box.innerHTML = isAg
-          ? '<div class="sub-hint">未在本地 brain 目录找到该会话的文字 transcript，可点击上方按钮直接跳回 Antigravity 查看。</div>'
-          : '<div class="sub-hint">ChatGPT 对话托管于云端，可点上方按钮直接打开原会话；或在「本地 AI 设置」指定导出包开启离线速览。</div>'
-        return
-      }
-
-      box.innerHTML = msgs
-        .slice(-30)
-        .map(
-          m => `<div class="msg ${m.role === 'user' ? 'user' : 'assistant'}">
-            <div class="msg-role">${m.role === 'user' ? '提问' : 'AI 讲解'}</div>
-            <div>${formatSafeMarkdown(m.text.slice(0, 2200) + (m.text.length > 2200 ? '\n…（已截断，点上方按钮查看完整会话）' : ''))}</div>
-          </div>`
-        )
-        .join('')
-    } catch (err) {
-      $('pv-msg-count').textContent = ''
-      box.innerHTML = `<div class="sub-hint">读取失败：${esc(err.message)}</div>`
-    }
-  }
 
   // ---- 新建 / 编辑节点弹窗 ----
   function openNodeDialog(editNode = null, defaultParentId = null) {
@@ -866,7 +967,6 @@ export function createUI(ctx) {
           level: 0,
           note: '',
           links: [],
-          sessions: [],
         }
         store.graph.nodes.push(targetNode)
       } else {
@@ -901,7 +1001,6 @@ export function createUI(ctx) {
       }
       recenterAncestors(store, targetNode.parentId)
       store.selectedId = targetNode.id
-      store.selectedSessionId = null
       dlg.close()
       renderInspector()
       renderGoalControls()
@@ -913,247 +1012,18 @@ export function createUI(ctx) {
     $('nf-name').focus()
   }
 
-  // ---- 绑定 AI 讲解 Session 弹窗 ----
-  let agCache = null
-  const gpt = createChatGptPicker(store, esc)
-  const gemini = createGeminiPicker(store, esc)
-  let pickedAgSession = null
-  let activeTab = 'antigravity'
-  let agFilterRaf = 0
-  let binderLoadSeq = 0
-
-  function switchBinderTab(tab) {
-    activeTab = tab
-    $('session-dialog').querySelectorAll('.tab').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.tab === tab)
-    })
-    $('tab-antigravity').hidden = tab !== 'antigravity'
-    $('tab-chatgpt').hidden = tab !== 'chatgpt'
-    $('tab-gemini').hidden = tab !== 'gemini'
-    if (tab === 'gemini') void gemini.refresh()
-    else if (tab === 'chatgpt') void gpt.refresh()
-    else void loadAntigravity()
-    $('sf-error').textContent = ''
-  }
-
-  $('session-dialog').querySelectorAll('.tab').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (activeTab !== btn.dataset.tab) switchBinderTab(btn.dataset.tab)
-      localStorage.setItem('mymind_binder_tab', activeTab)
-      if (activeTab === 'chatgpt') $('gpt-url').focus()
-      if (activeTab === 'gemini') $('gem-url').focus()
-    })
-  })
-
-  // 链接粘贴到默认标签时也能识别 Gemini。
-  $('gpt-url').addEventListener('input', () => {
-    if (!geminiLink($('gpt-url').value)) return
-    $('gem-url').value = $('gpt-url').value
-    $('gpt-url').value = ''
-    switchBinderTab('gemini')
-    $('gem-url').dispatchEvent(new Event('input'))
-    $('gem-url').focus()
-  })
-
-  function markPickerSelected(listEl, activeBtn) {
-    listEl.querySelector('.picker-item.selected')?.classList.remove('selected')
-    activeBtn?.classList.add('selected')
-  }
-
-  function sessionsSignature(sessions) {
-    return (sessions || []).map(s => `${s.id}:${s.modified || ''}:${s.title || ''}`).join('\n')
-  }
-
-  function renderAgPickerList(query = '') {
-    const q = query.trim().toLowerCase()
-    const list = (agCache?.sessions || []).filter(
-      s => !q || (s._searchText ?? `${s.title}\n${s.id}`.toLowerCase()).includes(q)
-    )
-    const box = $('ag-session-list')
-    if (!list.length) {
-      box.innerHTML = '<div class="sub-hint" style="padding:8px">未匹配到本机 Antigravity 会话</div>'
-      return
-    }
-    box.innerHTML = list
-      .slice(0, 80)
-      .map(
-        s => `<button type="button" class="picker-item ${pickedAgSession?.id === s.id ? 'selected' : ''}" data-ag-id="${esc(s.id)}">
-          <div style="min-width:0;flex:1">
-            <div class="picker-title">${esc(s.title)}</div>
-            <div class="picker-meta">${esc(s.id.slice(0, 8))} · ${s.hasTranscript ? '可速览记录' : '仅元数据'}</div>
-          </div>
-          <span class="picker-meta">${esc(s.modified)}</span>
-        </button>`
-      )
-      .join('')
-  }
-
-  $('ag-search').addEventListener('input', e => {
-    const val = e.target.value
-    cancelAnimationFrame(agFilterRaf)
-    agFilterRaf = requestAnimationFrame(() => renderAgPickerList(val))
-  })
-  $('ag-session-list').addEventListener('click', e => {
-    const btn = e.target.closest('[data-ag-id]')
-    if (!btn) return
-    pickedAgSession = (agCache?.sessions || []).find(s => s.id === btn.dataset.agId) || null
-    markPickerSelected($('ag-session-list'), btn)
-  })
-
-  function hydrateAntigravity(agRes, prevAgSig = '') {
-    for (const s of agRes.sessions || []) {
-      s._searchText = `${s.title || ''}\n${s.id || ''}`.toLowerCase()
-    }
-    agCache = agRes
-
-    $('ag-hint').textContent = agRes.cliWarning
-      ? `提示：${agRes.cliWarning}（已自动读取本地目录 ${agRes.sessions.length} 条记录）`
-      : `已读取本机 ${agRes.sessions.length} 条 Antigravity 会话`
-
-    const projSel = $('ag-project')
-    const prevProj = prevAgSig ? projSel.value : ''
-    const projects = agRes.projects || ['MyMind']
-    const activeProj = projects.includes(prevProj) ? prevProj : agRes.defaultProject
-    projSel.innerHTML = projects
-      .map(p => `<option value="${esc(p)}" ${p === activeProj ? 'selected' : ''}>项目：${esc(p)}</option>`)
-      .join('')
-
-    const nextAgSig = sessionsSignature(agRes.sessions)
-    if (!prevAgSig || nextAgSig !== prevAgSig) {
-      const box = $('ag-session-list')
-      const prevScroll = prevAgSig ? box.scrollTop : 0
-      renderAgPickerList($('ag-search').value)
-      if (prevScroll) box.scrollTop = prevScroll
-    }
-  }
-
-  function openSessionBinder() {
-    const node = store.byId.get(store.selectedId)
-    if (!node) return
-    pickedAgSession = null
-    gpt.reset()
-    gemini.reset()
-    $('session-dialog-title').textContent = `为「${node.name}」绑定 AI 讲解`
-    $('ag-search').value = ''
-    $('ag-custom-title').value = ''
-    $('sf-error').textContent = ''
-    const previous = localStorage.getItem('mymind_binder_tab')
-    switchBinderTab(['gemini', 'antigravity'].includes(previous) ? previous : 'chatgpt')
-
-    $('session-dialog').showModal()
-    if (activeTab === 'chatgpt') $('gpt-url').focus()
-    if (activeTab === 'gemini') $('gem-url').focus()
-  }
-
-  async function loadAntigravity() {
-    const hadCache = Boolean(agCache)
-    const prevAgSig = hadCache ? sessionsSignature(agCache.sessions) : ''
-    if (hadCache) {
-      hydrateAntigravity(agCache)
-    } else {
-      $('ag-hint').textContent = ''
-      $('ag-session-list').innerHTML = '<div class="sub-hint" style="padding:8px">正在读取本机 Antigravity 会话…</div>'
-    }
-
-    const dlg = $('session-dialog')
-    const seq = ++binderLoadSeq
-    $('ag-session-list').scrollTop = 0
-
-    try {
-      const agRes = await fetchAntigravitySessions()
-      if (seq !== binderLoadSeq) return
-      if (!dlg.open) {
-        agCache = agRes
-        return
-      }
-      hydrateAntigravity(agRes, prevAgSig)
-    } catch (err) {
-      if (seq === binderLoadSeq && !hadCache) $('ag-hint').textContent = `读取失败：${err.message}`
-    }
-  }
-
-  $('btn-bind-session').addEventListener('click', openSessionBinder)
-
-  $('sf-confirm').addEventListener('click', () => {
-    const node = store.byId.get(store.selectedId)
-    if (!node) return
-    if (activeTab === 'antigravity') {
-      if (!pickedAgSession) {
-        $('sf-error').textContent = '请先在列表中选择一条 Antigravity 会话'
-        return
-      }
-      const title = $('ag-custom-title').value.trim() || pickedAgSession.title
-      const newSess = {
-        id: uid('s'),
-        provider: 'antigravity',
-        sessionId: pickedAgSession.id,
-        url: '',
-        project: $('ag-project').value || '',
-        projectName: '',
-        title,
-        summary: '',
-        updatedAt: pickedAgSession.modified || '',
-      }
-      node.sessions.push(newSess)
-      rebuildIndex(store)
-      $('session-dialog').close()
-      renderInspector()
-      onGraphChanged()
-      showToast(`已绑定讲解「${title}」`)
-      return
-    }
-
-    let binding
-    try {
-      binding = activeTab === 'gemini' ? gemini.binding() : gpt.binding()
-    } catch (err) {
-      $('sf-error').textContent = err.message
-      return
-    }
-    const duplicate = node.sessions.some(s => {
-      if (s.provider !== binding.provider) return false
-      if (binding.url && s.url === binding.url) return true
-      if (binding.provider === 'gemini') {
-        return s.sessionId === binding.sessionId || geminiLink(s.url)?.id === geminiLink(binding.url).id
-      }
-      if (binding.sessionId) return (shareLink(s.url)?.id || s.sessionId) === binding.sessionId
-      return !s.sessionId && binding.projectId && s.projectId === binding.projectId
-    })
-    if (duplicate) {
-      $('sf-error').textContent = '这条记录已经绑定到当前节点'
-      return
-    }
-    const newSess = { id: uid('s'), ...binding }
-    node.sessions.push(newSess)
-    rebuildIndex(store)
-    $('session-dialog').close()
-    renderInspector()
-    onGraphChanged()
-    showToast(`已绑定「${binding.title}」`)
-  })
-
   // ---- 快速搜索弹窗 (Ctrl+K) ----
   function renderSearchResults(q = '') {
     const query = q.trim().toLowerCase()
     const items = []
     for (const n of store.graph.nodes) {
-      if (!query || n.name.toLowerCase().includes(query) || n.note.toLowerCase().includes(query)) {
+      if (!query || [n.name, n.note, ...(n.aliases || [])].some(v => v.toLowerCase().includes(query))) {
         const path = getAncestors(store, n.id)
           .slice(0, -1)
           .map(a => a.name)
           .join(' / ')
-        items.push({ kind: 'node', node: n, title: n.name, sub: path || '顶层板块' })
-      }
-      for (const s of n.sessions) {
-        if (query && [s.title, s.summary, s.projectName, s.sessionId, s.projectId, s.url].some(v => v?.toLowerCase().includes(query))) {
-          items.push({
-            kind: 'session',
-            node: n,
-            session: s,
-            title: `${sessionTag(s)} · ${s.title}`,
-            sub: `附着于 ${n.name}`,
-          })
-        }
+        const hiddenTag = isNodeVisible(store, n.id) ? '' : ' · 已隐藏'
+        items.push({ kind: 'node', node: n, title: n.name, sub: (path || '顶层板块') + hiddenTag })
       }
     }
     $('search-results').innerHTML = items.length
@@ -1166,7 +1036,7 @@ export function createUI(ctx) {
             </button>`
           )
           .join('')
-      : '<div class="sub-hint" style="padding:10px">没有匹配的知识点或讲解</div>'
+      : '<div class="sub-hint" style="padding:10px">没有匹配的知识点</div>'
     $('search-results')._items = items
   }
 
@@ -1194,146 +1064,181 @@ export function createUI(ctx) {
     const item = $('search-results')._items?.[Number(btn.dataset.idx)]
     if (!item) return
     $('search-dialog').close()
+    if (!isNodeVisible(store, item.node.id)) {
+      setNodeVisibility(store, item.node.id, true)
+      recenterAll(store)
+      renderGoalControls()
+      onGraphChanged()
+    }
     store.selectedId = item.node.id
-    store.selectedSessionId = item.kind === 'session' ? item.session.id : null
     renderInspector()
     flyToNode(item.node.id, true)
     onViewChanged()
   })
 
-  // ---- 学习主线管理弹窗 ----
-  function renderGoalsDialog() {
-    const listBox = $('goals-list')
-    listBox.innerHTML = store.graph.goals.length
-      ? store.graph.goals
-          .map(g => {
-            const info = getGoalAnalysis(store, g.id)
-            return `<div class="goal-row">
-              <div>
-                <div style="font-weight:600">${esc(g.name)}</div>
-                <div class="sub-hint">已点亮 ${info?.mastered || 0} / ${info?.total || 0}</div>
-              </div>
-              <div class="row-actions">
-                <button type="button" class="subtle-btn" data-focus-goal="${esc(g.id)}">聚焦</button>
-                <button type="button" class="icon-btn" data-del-goal="${esc(g.id)}" title="删除主线">×</button>
-              </div>
-            </div>`
-          })
-          .join('')
-      : '<div class="sub-hint">暂无学习主线</div>'
+  // ---- 排版设置弹窗 ----
+  let hasServerSettings = false
+  let draftPreset = store.layoutSettings.preset
+  let draftRootArr = store.layoutSettings.rootArrangement
 
-    $('gf-targets').innerHTML = store.graph.nodes
-      .map(n => `<label><input type="checkbox" value="${esc(n.id)}">${esc(n.name)}</label>`)
-      .join('')
+  const PRESET_SVGS = {
+    'hierarchy-up': `<svg class="layout-preset-svg" viewBox="0 0 42 36" aria-hidden="true">
+      <path d="M13 26 L21 12 M29 26 L21 12" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2"/>
+      <circle cx="21" cy="10" r="3.6" fill="currentColor"/>
+      <circle cx="12" cy="26" r="3.2" fill="none" stroke="currentColor" stroke-width="1.4"/>
+      <circle cx="30" cy="26" r="3.2" fill="none" stroke="currentColor" stroke-width="1.4"/>
+    </svg>`,
+    'flow-lr': `<svg class="layout-preset-svg" viewBox="0 0 42 36" aria-hidden="true">
+      <path d="M10 18 L21 11 M10 18 L21 25 M21 11 L32 18 M21 25 L32 18" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2"/>
+      <circle cx="9" cy="18" r="3.1" fill="none" stroke="currentColor" stroke-width="1.4"/>
+      <circle cx="21" cy="11" r="2.9" fill="none" stroke="currentColor" stroke-width="1.4"/>
+      <circle cx="21" cy="25" r="2.9" fill="none" stroke="currentColor" stroke-width="1.4"/>
+      <circle cx="33" cy="18" r="3.4" fill="currentColor"/>
+    </svg>`,
+    radial: `<svg class="layout-preset-svg" viewBox="0 0 42 36" aria-hidden="true">
+      <circle cx="21" cy="18" r="11" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-dasharray="2 2"/>
+      <circle cx="21" cy="18" r="3.5" fill="currentColor"/>
+      <circle cx="21" cy="7" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/>
+      <circle cx="31" cy="22" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/>
+      <circle cx="11" cy="22" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/>
+    </svg>`,
+    'compact-grid': `<svg class="layout-preset-svg" viewBox="0 0 42 36" aria-hidden="true">
+      <rect x="8" y="8" width="7" height="7" rx="2" fill="currentColor"/>
+      <rect x="17.5" y="8" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/>
+      <rect x="27" y="8" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/>
+      <rect x="8" y="20" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/>
+      <rect x="17.5" y="20" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/>
+      <rect x="27" y="20" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/>
+    </svg>`,
   }
 
-  $('goals-list').addEventListener('click', e => {
-    const focusBtn = e.target.closest('[data-focus-goal]')
-    if (focusBtn) {
-      store.activeGoalId = focusBtn.dataset.focusGoal
-      $('goals-dialog').close()
-      renderGoalControls()
-      onViewChanged()
-      return
-    }
-    const delBtn = e.target.closest('[data-del-goal]')
-    if (delBtn) {
-      const gid = delBtn.dataset.delGoal
-      store.graph.goals = store.graph.goals.filter(g => g.id !== gid)
-      if (store.activeGoalId === gid) store.activeGoalId = null
-      renderGoalsDialog()
-      renderGoalControls()
-      onGraphChanged()
-    }
-  })
-
-  $('goal-form').addEventListener('submit', e => {
-    e.preventDefault()
-    const name = $('gf-name').value.trim()
-    const targetNodeIds = Array.from($('gf-targets').querySelectorAll(':checked'), el => el.value)
-    if (!name || !targetNodeIds.length) {
-      $('gf-error').textContent = '请输入主线名称并至少勾选一个目标节点'
-      return
-    }
-    $('gf-error').textContent = ''
-    const goal = { id: uid('goal'), name, color: null, targetNodeIds, note: '' }
-    store.graph.goals.push(goal)
-    store.activeGoalId = goal.id
-    $('gf-name').value = ''
-    renderGoalsDialog()
-    renderGoalControls()
-    onGraphChanged()
-  })
-
-  // ---- 本地 AI 设置弹窗 ----
-  let settings
-  $('gpt-settings').onclick = async () => {
-    await openSettingsDialog()
-    if ($('settings-dialog').open) $('st-gpt-export').focus()
+  function updateLayoutMenuBadge() {
+    const el = $('menu-layout-badge')
+    if (el) el.textContent = getLayoutPresetName(store.layoutSettings?.preset)
   }
+
+  function renderLayoutSettingsForm(cfg) {
+    const lay = normalizeLayoutSettings(cfg)
+    draftPreset = lay.preset
+    draftRootArr = lay.rootArrangement
+
+    $('st-preset-grid').innerHTML = LAYOUT_PRESET_META.map(
+      p => `<button type="button" class="layout-preset-card ${p.id === draftPreset ? 'active' : ''}" data-pick-preset="${esc(p.id)}">
+        ${PRESET_SVGS[p.id] || ''}
+        <span class="layout-preset-text">
+          <span class="layout-preset-name">${esc(p.name)}</span>
+          <span class="layout-preset-desc">${esc(p.desc)}</span>
+        </span>
+      </button>`
+    ).join('')
+
+    $('st-root-arrangement').innerHTML = ROOT_ARRANGEMENT_META.map(
+      r => `<button type="button" class="${r.id === draftRootArr ? 'active' : ''}" data-pick-root="${esc(r.id)}">${esc(r.name)}</button>`
+    ).join('')
+
+    $('st-layout-spacing').value = String(lay.spacing)
+    $('st-spacing-val').textContent = `${lay.spacing.toFixed(2)}×`
+    $('st-layout-padding').value = String(lay.padding)
+    $('st-padding-val').textContent = `${lay.padding.toFixed(2)}×`
+    $('st-preserve-order').checked = lay.preserveOrder
+    $('st-auto-layout-switch').checked = lay.autoLayoutOnSwitch
+  }
+
+  $('st-preset-grid').addEventListener('click', e => {
+    const card = e.target.closest('button[data-pick-preset]')
+    if (!card) return
+    draftPreset = card.dataset.pickPreset
+    $('st-preset-grid').querySelectorAll('.layout-preset-card').forEach(el => {
+      el.classList.toggle('active', el.dataset.pickPreset === draftPreset)
+    })
+  })
+
+  $('st-root-arrangement').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-pick-root]')
+    if (!btn) return
+    draftRootArr = btn.dataset.pickRoot
+    $('st-root-arrangement').querySelectorAll('button').forEach(el => {
+      el.classList.toggle('active', el.dataset.pickRoot === draftRootArr)
+    })
+  })
+
+  $('st-layout-spacing').addEventListener('input', e => {
+    $('st-spacing-val').textContent = `${Number(e.target.value).toFixed(2)}×`
+  })
+  $('st-layout-padding').addEventListener('input', e => {
+    $('st-padding-val').textContent = `${Number(e.target.value).toFixed(2)}×`
+  })
+
+  $('st-layout-reset').addEventListener('click', () => {
+    renderLayoutSettingsForm(DEFAULT_LAYOUT_SETTINGS)
+  })
+
+  function readLayoutForm() {
+    return normalizeLayoutSettings({
+      preset: draftPreset,
+      rootArrangement: draftRootArr,
+      spacing: Number($('st-layout-spacing').value),
+      padding: Number($('st-layout-padding').value),
+      preserveOrder: $('st-preserve-order').checked,
+      autoLayoutOnSwitch: $('st-auto-layout-switch').checked,
+    })
+  }
+
   async function openSettingsDialog() {
     $('st-error').textContent = ''
+    renderLayoutSettingsForm(store.layoutSettings)
     try {
       const cfg = await loadSettings()
-      if (!cfg) {
-        showToast('请通过 python server.py 启动本地服务以编辑 AI 设置')
-        return
+      hasServerSettings = Boolean(cfg)
+      if (cfg?.layout) {
+        store.layoutSettings = normalizeLayoutSettings(cfg.layout)
+        localStorage.setItem('mymind_layout_settings', JSON.stringify(store.layoutSettings))
+        renderLayoutSettingsForm(store.layoutSettings)
+        updateLayoutMenuBadge()
       }
-      settings = cfg
-      $('st-ag-project').value = cfg.antigravity?.defaultProject || ''
-      $('st-ag-mode').value = cfg.antigravity?.openMode || 'desktop'
-      $('st-ag-dir').value = cfg.antigravity?.dataDir || '~/.gemini/antigravity'
-      $('st-gpt-export').value = cfg.chatgpt?.exportJsonPath || ''
-      $('st-gpt-projects').value = (cfg.chatgpt?.projects || [])
-        .map(p => `${p.name} | ${p.url}`)
-        .join('\n')
       $('settings-dialog').showModal()
     } catch (err) {
       showToast(err.message)
     }
   }
 
-  $('settings-form').addEventListener('submit', async e => {
-    e.preventDefault()
-    const projects = $('st-gpt-projects')
-      .value.split('\n')
-      .map(line => line.trim())
-      .filter(Boolean)
-      .map(line => {
-        const [name, url] = line.split('|').map(s => s.trim())
-        return { name: name || 'ChatGPT', url: url || '' }
-      })
-    const payload = {
-      antigravity: {
-        ...settings.antigravity,
-        dataDir: $('st-ag-dir').value.trim() || '~/.gemini/antigravity',
-        defaultProject: $('st-ag-project').value.trim() || 'MyMind',
-        openMode: $('st-ag-mode').value,
-      },
-      chatgpt: {
-        ...settings.chatgpt,
-        exportJsonPath: $('st-gpt-export').value.trim(),
-        projects,
-      },
-    }
-    try {
-      await saveSettings(payload)
-      $('settings-dialog').close()
-      if ($('session-dialog').open && activeTab === 'chatgpt') {
-        gpt.reset()
-        void gpt.refresh()
+  async function commitSettings(applyLayoutNow = false) {
+    const nextLayout = readLayoutForm()
+    store.layoutSettings = nextLayout
+    localStorage.setItem('mymind_layout_settings', JSON.stringify(nextLayout))
+    updateLayoutMenuBadge()
+
+    if (hasServerSettings) {
+      try {
+        await saveSettings({ layout: nextLayout })
+      } catch (err) {
+        $('st-error').textContent = err.message
+        return
       }
-      showToast('已保存本地 AI 设置')
-    } catch (err) {
-      $('st-error').textContent = err.message
     }
+
+    $('settings-dialog').close()
+    if (applyLayoutNow) {
+      ctx.autoLayoutAll(nextLayout)
+    } else {
+      recenterAll(store)
+      onViewChanged()
+      showToast(`已保存排版设置（当前预设：${getLayoutPresetName(nextLayout.preset)}）`)
+    }
+  }
+
+  $('settings-form').addEventListener('submit', e => {
+    e.preventDefault()
+    void commitSettings(false)
   })
+  $('st-save-and-apply').addEventListener('click', () => void commitSettings(true))
 
   // ---- 右上角「⋯」折叠菜单 ----
   const menuPop = $('menu-popover')
   $('btn-menu').addEventListener('click', e => {
     e.stopPropagation()
     $('menu-theme-btn').textContent = store.theme === 'dark' ? '切换浅色模式' : '切换深色模式'
+    updateLayoutMenuBadge()
     menuPop.hidden = !menuPop.hidden
   })
   document.addEventListener('click', e => {
@@ -1345,17 +1250,17 @@ export function createUI(ctx) {
     menuPop.hidden = true
     const action = btn.dataset.action
     if (action === 'new-root') openNodeDialog(null, null)
+    else if (action === 'auto-layout') ctx.autoLayoutAll()
     else if (action === 'arrange-current') ctx.arrangeCurrentLevel()
     else if (action === 'fit-all') fitAll()
-    else if (action === 'manage-goals') {
-      renderGoalsDialog()
-      $('goals-dialog').showModal()
-    } else if (action === 'manage-spaces') openSpacesDialog()
+    else if (action === 'manage-spaces') openSpacesDialog()
     else if (action === 'toggle-theme') toggleTheme()
-    else if (action === 'ai-settings') void openSettingsDialog()
+    else if (action === 'open-settings') void openSettingsDialog()
     else if (action === 'import-json') $('import-file').click()
     else if (action === 'export-json') ctx.exportJson()
   })
+
+  updateLayoutMenuBadge()
 
   return {
     renderSpaceRail,
@@ -1366,5 +1271,8 @@ export function createUI(ctx) {
     openSearch,
     openNodeDialog,
     openSpacesDialog,
+    openVisibilityDialog,
+    restoreAllVisible,
+    updateLayoutMenuBadge,
   }
 }

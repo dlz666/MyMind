@@ -1,8 +1,8 @@
-// Canvas 2D 单色明暗矢量地图渲染引擎：任意深度 LOD、聚合连线、最底层节点附着 Session 胶囊与 Minimap。
+// Canvas 2D 单色明暗矢量地图渲染引擎：任意深度 LOD、聚合连线与 Minimap。
 
 import { clamp, worldToScreen } from './camera.js'
 import { getGraphBounds } from './layout.js'
-import { getGoalAnalysis, sessionTag } from './state.js'
+import { isNodeVisible } from './state.js'
 
 // 干脆的 LOD 切换阈值：折叠态全程保持清晰不发淡，跨过临界点直接展开子节点，消除空洞半透帧
 const T_OPEN = 162
@@ -575,15 +575,24 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
     ctx.textBaseline = 'middle'
     ctx.fillText('空白独立分区 · 点击右上角「⋯」新建第一个顶层板块', w / 2, h / 2)
     ctx.restore()
-    return { hitNodes: [], hitSessions: [], width: w, height: h }
+    return { hitNodes: [], width: w, height: h }
   }
 
-  const goalInfo = store.activeGoalId ? getGoalAnalysis(store, store.activeGoalId) : null
-  const focusIds = goalInfo ? goalInfo.focusIds : null
+  const visibleRoots = (store.childrenOf.get(null) || []).filter(r => isNodeVisible(store, r.id))
+  if (!visibleRoots.length) {
+    ctx.save()
+    ctx.font = `400 15px ${FONT_SUBTITLE}`
+    ctx.fillStyle = theme.muted
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('当前已隐藏全部板块 · 点击左上筛选按钮重新勾选显示', w / 2, h / 2)
+    ctx.restore()
+    return { hitNodes: [], width: w, height: h }
+  }
+
+  const focusIds = null
   const selectedId = store.selectedId
   const hoveredId = uiState.hoveredNodeId || null
-  const hoveredSessionKey = uiState.hoveredSessionKey || null
-  const selectedSessionId = store.selectedSessionId
 
   // 拖拽子节点时锁定其祖先容器保持展开，防止在缩放临界点附近拖回时大圆突然合拢
   const pinnedOpenIds = new Set()
@@ -598,11 +607,11 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
   // 收集当前帧可见项、折叠映射与命中区域
   const territories = []
   const cards = []
-  const sessionPills = []
   const repOf = new Map() // nodeId -> 当前可见的代表节点 ID（用于边聚合）
   const repCenter = new Map() // repId -> { x, y, halfW, halfH, isTerritory }
 
   function mapSubtreeRep(nodeId, repId) {
+    if (!isNodeVisible(store, nodeId)) return
     repOf.set(nodeId, repId)
     for (const c of store.childrenOf.get(nodeId) || []) {
       mapSubtreeRep(c.id, repId)
@@ -612,7 +621,7 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
   function measureCardWidth(node, isContainer, sr) {
     ctx.font = `400 ${isContainer ? 14.5 : 13.5}px ${FONT_BODY}`
     const textW = ctx.measureText(node.name).width
-    const extra = (isContainer ? 52 : 44) + (node.color ? 12 : 0) + (node.sessions.length ? 22 : 0)
+    const extra = (isContainer ? 52 : 44) + (node.color ? 12 : 0)
     const minW = isContainer ? 124 : 98
     const maxW = isContainer ? 224 : 204
     const ideal = Math.max(minW, Math.min(maxW, textW + extra))
@@ -620,6 +629,7 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
   }
 
   function collect(node, parentFade, depth) {
+    if (!isNodeVisible(store, node.id)) return
     const wp = store.worldPosOf.get(node.id)
     if (!wp) return
     const sp = worldToScreen(cam, wp.x, wp.y, w, h)
@@ -629,8 +639,9 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
     const margin = Math.max(240, sr + 120)
     const inView = sp.x + margin >= 0 && sp.x - margin <= w && sp.y + margin >= 0 && sp.y - margin <= h
 
-    const children = store.childrenOf.get(node.id) || []
-    const isContainer = children.length > 0
+    const allChildren = store.childrenOf.get(node.id) || []
+    const children = allChildren.filter(c => isNodeVisible(store, c.id))
+    const isContainer = allChildren.length > 0 && children.length > 0
     const focusAlpha = !focusIds || focusIds.has(node.id) ? 1 : 0.24
 
     if (!isContainer) {
@@ -703,12 +714,11 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
     }
   }
 
-  for (const root of store.childrenOf.get(null) || []) {
+  for (const root of visibleRoots) {
     collect(root, 1, 0)
   }
 
   const hitNodes = []
-  const hitSessions = []
 
   // 1. 绘制展开的板块领地轮廓（透明底 + 极细圆环，保留背景点阵通透质感）
   for (const t of territories) {
@@ -753,8 +763,7 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
     const countW = countText ? ctx.measureText(countText).width + 8 : 0
     ctx.font = titleFont
     const colorDotW = node.color ? 12 : 0
-    const badgeW = node.sessions.length ? 18 : 0
-    const pillW = labelW + countW + colorDotW + badgeW + 22
+    const pillW = labelW + countW + colorDotW + 22
     const pillH = 24
     const pillX = x - pillW / 2
     const pillY = y - sr - pillH * 0.52
@@ -791,12 +800,6 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
       ctx.font = `400 12px ${FONT_MONO}`
       ctx.fillStyle = theme.muted
       ctx.fillText(countText, curX, pillY + pillH / 2 + 0.5)
-      curX += countW
-    }
-    if (node.sessions.length) {
-      ctx.font = `400 11px ${FONT_MONO}`
-      ctx.fillStyle = theme.muted
-      ctx.fillText(`·${node.sessions.length}`, curX, pillY + pillH / 2 + 0.5)
     }
 
     hitNodes.push({
@@ -808,16 +811,6 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
       kind: 'territory-header',
       sr,
     })
-
-    // 若展开态容器本身挂有“总览讲解” Session，选中时在标题下方顺滑挂出
-    if (node.sessions.length && (isSelected || sr >= 210)) {
-      sessionPills.push({
-        node,
-        anchorX: x,
-        anchorY: pillY + pillH + 6,
-        fade: openRatio * fade,
-      })
-    }
 
     ctx.restore()
   }
@@ -998,7 +991,7 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
 
     // 文本标题：章节与正文均用 Computer Modern Roman + 宋体（常规字重，清晰清秀不显粗）
     const textLeft = glyphX + glyphR + 8
-    const rightReserve = (node.color ? 14 : 0) + (node.sessions.length ? 22 : 0) + 10
+    const rightReserve = (node.color ? 14 : 0) + 10
     const maxTextW = Math.max(36, cw - (textLeft - left) - rightReserve)
     ctx.font = `400 ${isContainer ? 14.5 : 13.5}px ${FONT_BODY}`
     ctx.fillStyle = isMastered || state === 'learning' || isSelected ? theme.ink : state === 'unlocked' ? theme.inkMid : theme.inkDim
@@ -1033,34 +1026,6 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
       ctx.fillText(`${stat.mastered}/${stat.total}`, left + cw - 12, barY + 1.5)
     }
 
-    // 若节点附着了 AI 讲解 Session：
-    // - 缩放较远且未选中时：仅显示角落微角标（如 A·G 或数字）
-    // - 放大至最底层（sr >= 46）或选中节点时：在节点正下方顺滑挂出 Session 胶囊！
-    if (node.sessions.length && !isGhostFolded) {
-      const showExpandedPills = isSelected || (!isContainer && sr >= 46)
-      if (showExpandedPills) {
-        sessionPills.push({
-          node,
-          anchorX: x,
-          anchorY: top + ch + 7,
-          fade,
-        })
-      } else {
-        const badgeText = buildCompactSessionBadge(node.sessions)
-        ctx.font = `400 10.5px ${FONT_MONO}`
-        const bw = ctx.measureText(badgeText).width + 8
-        const bx = left + cw - bw - 6
-        const by = top + ch - 16
-        roundRectPath(ctx, bx, by, bw, 13, 6)
-        ctx.fillStyle = theme.progressTrack
-        ctx.fill()
-        ctx.fillStyle = theme.muted
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText(badgeText, bx + bw / 2, by + 6.8)
-      }
-    }
-
     if (!isGhostFolded) {
       hitNodes.push({
         node,
@@ -1076,96 +1041,12 @@ export function renderMainCanvas(canvas, store, cam, uiState = {}) {
     ctx.restore()
   }
 
-  // 4. 在最底层 / 选中节点正下方绘制附着的 AI 讲解 Session 胶囊挂件
-  for (const group of sessionPills) {
-    const { node, anchorX, anchorY, fade } = group
-    const sessions = node.sessions
-    if (!sessions.length) continue
-
-    const pillH = 22
-    const gap = 5
-    const maxPillW = 196
-    let curY = anchorY
-
-    // 极简连接短竖线，体现“附着在节点最下方”
-    ctx.save()
-    ctx.globalAlpha = clamp(fade * 0.55, 0, 1)
-    ctx.beginPath()
-    ctx.moveTo(anchorX, anchorY - 7)
-    ctx.lineTo(anchorX, anchorY)
-    ctx.strokeStyle = theme.pillBorder
-    ctx.lineWidth = 1.2
-    ctx.stroke()
-    ctx.restore()
-
-    for (const s of sessions) {
-      const prefix = sessionTag(s)
-      ctx.font = `400 12px ${FONT_SUBTITLE}`
-      const rawTitle = s.title || 'AI 讲解'
-      const prefixW = 28
-      const titleW = Math.min(maxPillW - prefixW - 22, ctx.measureText(rawTitle).width)
-      const pw = Math.max(92, prefixW + titleW + 24)
-      const px = anchorX - pw / 2
-      const key = `${node.id}:${s.id}`
-      const active = selectedId === node.id && selectedSessionId === s.id
-      const hovered = hoveredSessionKey === key
-
-      ctx.save()
-      ctx.globalAlpha = clamp(fade * (active || hovered ? 1 : 0.92), 0, 1)
-      roundRectPath(ctx, px, curY, pw, pillH, 11)
-      ctx.fillStyle = active ? theme.pillActiveBg : theme.pillBg
-      ctx.fill()
-      ctx.strokeStyle = active ? theme.pillActiveBg : hovered ? theme.selectionRing : theme.pillBorder
-      ctx.lineWidth = hovered || active ? 1.3 : 1
-      ctx.stroke()
-
-      // 平台短标（Computer Modern Typewriter 等宽）
-      ctx.font = `400 10.5px ${FONT_MONO}`
-      ctx.fillStyle = active ? theme.pillActiveInk : theme.muted
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(prefix, px + 9, curY + pillH / 2 + 0.5)
-
-      // 附着讲解副标题（Computer Modern Roman + 楷体）
-      ctx.font = `400 12px ${FONT_SUBTITLE}`
-      ctx.fillStyle = active ? theme.pillActiveInk : theme.ink
-      const shown = truncateText(ctx, rawTitle, pw - prefixW - 18)
-      ctx.fillText(shown, px + 36, curY + pillH / 2 + 0.5)
-      ctx.restore()
-
-      hitSessions.push({
-        node,
-        session: s,
-        key,
-        x: px,
-        y: curY,
-        w: pw,
-        h: pillH,
-      })
-
-      curY += pillH + gap
-    }
-  }
-
-  return { hitNodes, hitSessions, width: w, height: h }
-}
-
-function buildCompactSessionBadge(sessions) {
-  const tags = [...new Set(sessions.map(sessionTag))]
-  if (tags.length > 1) return 'AI ×' + sessions.length
-  return sessions.length > 1 ? tags[0] + ' ×' + sessions.length : tags[0]
+  return { hitNodes, width: w, height: h }
 }
 
 export function hitTestScene(scene, sx, sy) {
   if (!scene) return null
-  // 先测最上层的 Session 附着胶囊
-  for (let i = scene.hitSessions.length - 1; i >= 0; i--) {
-    const item = scene.hitSessions[i]
-    if (sx >= item.x && sx <= item.x + item.w && sy >= item.y && sy <= item.y + item.h) {
-      return { type: 'session', ...item }
-    }
-  }
-  // 再逆序测节点卡片与领地标题
+  // 逆序测节点卡片与领地标题
   for (let i = scene.hitNodes.length - 1; i >= 0; i--) {
     const item = scene.hitNodes[i]
     if (sx >= item.x && sx <= item.x + item.w && sy >= item.y && sy <= item.y + item.h) {
@@ -1207,6 +1088,7 @@ export function renderMinimap(canvas, store, cam, mainW, mainH) {
 
   // 绘制顶层板块轮廓与叶节点点亮状态（清爽雷达风格，无重叠黑块）
   for (const n of store.graph.nodes) {
+    if (!isNodeVisible(store, n.id)) continue
     const wp = store.worldPosOf.get(n.id)
     if (!wp) continue
     const d = store.depthOf.get(n.id) || 0

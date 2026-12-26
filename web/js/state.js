@@ -1,10 +1,57 @@
 // 图谱状态管理、包含树/先修 DAG 防环校验、明暗点亮状态计算与旧版迁移。
 
-export function sessionTag(session) {
-  return session.provider === 'gemini' ? 'GEM' : session.provider === 'antigravity' ? 'AGY' : 'GPT'
+export const LEVEL_LABELS = ['未学', '学习中', '已掌握']
+
+export const DEFAULT_LAYOUT_SETTINGS = {
+  preset: 'hierarchy-up',
+  rootArrangement: 'row',
+  spacing: 1.05,
+  padding: 1.0,
+  preserveOrder: true,
+  autoLayoutOnSwitch: false,
 }
 
-export const LEVEL_LABELS = ['未学', '学习中', '已掌握']
+export function normalizeLayoutSettings(raw) {
+  const validPresets = new Set(['hierarchy-up', 'flow-lr', 'radial', 'compact-grid'])
+  const validRoots = new Set(['row', 'grid', 'radial'])
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const spacing = Number(src.spacing)
+  const padding = Number(src.padding)
+  return {
+    preset: validPresets.has(src.preset) ? src.preset : DEFAULT_LAYOUT_SETTINGS.preset,
+    rootArrangement: validRoots.has(src.rootArrangement) ? src.rootArrangement : DEFAULT_LAYOUT_SETTINGS.rootArrangement,
+    spacing: Number.isFinite(spacing) ? Math.min(1.6, Math.max(0.75, spacing)) : DEFAULT_LAYOUT_SETTINGS.spacing,
+    padding: Number.isFinite(padding) ? Math.min(1.5, Math.max(0.8, padding)) : DEFAULT_LAYOUT_SETTINGS.padding,
+    preserveOrder: src.preserveOrder === undefined ? true : Boolean(src.preserveOrder),
+    autoLayoutOnSwitch: Boolean(src.autoLayoutOnSwitch),
+  }
+}
+
+function loadCachedLayoutSettings() {
+  try {
+    const raw = localStorage.getItem('mymind_layout_settings')
+    return normalizeLayoutSettings(raw ? JSON.parse(raw) : null)
+  } catch {
+    return { ...DEFAULT_LAYOUT_SETTINGS }
+  }
+}
+
+function normalizePositions(raw, idSet) {
+  if (!raw || typeof raw !== 'object') return null
+  const out = {}
+  let count = 0
+  for (const [id, pos] of Object.entries(raw)) {
+    if (!idSet.has(id) || !pos || typeof pos !== 'object') continue
+    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) continue
+    out[id] = {
+      x: Math.round(pos.x * 10) / 10,
+      y: Math.round(pos.y * 10) / 10,
+      radius: Number.isFinite(pos.radius) && pos.radius > 8 ? Math.round(pos.radius * 10) / 10 : undefined,
+    }
+    count++
+  }
+  return count > 0 ? out : null
+}
 
 // 克制的低饱和可选标注色（默认 null 无色）
 export const TAG_COLORS = [
@@ -32,6 +79,7 @@ export function normalizeGraph(raw) {
   const nodes = (raw.nodes || []).map(n => ({
     id: String(n.id),
     name: String(n.name || '未命名').trim(),
+    ...(Array.isArray(n.aliases) && n.aliases.length ? { aliases: [...n.aliases] } : {}),
     parentId: n.parentId == null ? null : String(n.parentId),
     x: Number.isFinite(n.x) ? n.x : 0,
     y: Number.isFinite(n.y) ? n.y : 0,
@@ -41,21 +89,6 @@ export function normalizeGraph(raw) {
     note: typeof n.note === 'string' ? n.note : '',
     links: Array.isArray(n.links)
       ? n.links.filter(l => l && l.url).map(l => ({ title: String(l.title || l.url), url: String(l.url) }))
-      : [],
-    sessions: Array.isArray(n.sessions)
-      ? n.sessions.filter(s => s && s.provider).map(s => ({
-          id: String(s.id || uid('s')),
-          provider: String(s.provider),
-          sessionId: s.sessionId ? String(s.sessionId) : '',
-          url: s.url ? String(s.url) : '',
-          project: s.project ? String(s.project) : '',
-          projectId: s.projectId || '',
-          projectUrl: s.projectUrl || '',
-          projectName: s.projectName ? String(s.projectName) : '',
-          title: String(s.title || 'AI 讲解会话'),
-          summary: typeof s.summary === 'string' ? s.summary : '',
-          updatedAt: s.updatedAt ? String(s.updatedAt) : '',
-        }))
       : [],
   }))
 
@@ -86,6 +119,35 @@ export function normalizeGraph(raw) {
       note: typeof g.note === 'string' ? g.note : '',
     }))
 
+  const hiddenNodeIds = Array.isArray(raw.hiddenNodeIds)
+    ? [...new Set(raw.hiddenNodeIds.map(String).filter(id => idSet.has(id)))]
+    : []
+
+  let viewPresets = Array.isArray(raw.viewPresets)
+    ? raw.viewPresets
+        .filter(p => p && typeof p.name === 'string' && p.name.trim())
+        .map(p => ({
+          id: String(p.id || uid('vp')),
+          name: p.name.trim(),
+          hiddenIds: Array.isArray(p.hiddenIds)
+            ? [...new Set(p.hiddenIds.map(String).filter(id => idSet.has(id)))]
+            : [],
+          positions: normalizePositions(p.positions, idSet),
+        }))
+    : null
+
+  // 兼容旧版 goals：若文件仍有未迁移的 goals 且尚无预设，自动转为可自由编辑/删除的视图预设
+  if (viewPresets === null || (!viewPresets.length && goals.length)) {
+    viewPresets = migrateGoalsToPresets(goals, nodes, edges)
+  }
+
+  const activePresetId =
+    typeof raw.activePresetId === 'string' && viewPresets.some(p => p.id === raw.activePresetId)
+      ? raw.activePresetId
+      : null
+
+  const fullLayoutBackup = normalizePositions(raw.fullLayoutBackup, idSet)
+
   const vp = raw.viewport || {}
   return {
     version: 2,
@@ -94,10 +156,65 @@ export function normalizeGraph(raw) {
       y: Number.isFinite(vp.y) ? vp.y : 0,
       zoom: Number.isFinite(vp.zoom) ? vp.zoom : 0.72,
     },
-    goals,
+    goals: [],
     nodes,
     edges,
+    hiddenNodeIds,
+    viewPresets,
+    activePresetId,
+    fullLayoutBackup,
   }
+}
+
+function migrateGoalsToPresets(goals, nodes, edges) {
+  if (!goals.length || !nodes.length) return []
+  const byId = new Map(nodes.map(n => [n.id, n]))
+  const childrenOf = new Map(nodes.map(n => [n.id, []]))
+  for (const n of nodes) {
+    if (n.parentId && childrenOf.has(n.parentId)) childrenOf.get(n.parentId).push(n.id)
+  }
+  const prereqsOf = new Map(nodes.map(n => [n.id, []]))
+  for (const e of edges) {
+    if (e.type === 'prereq' && prereqsOf.has(e.to)) prereqsOf.get(e.to).push(e.from)
+  }
+
+  function addDesc(id, set) {
+    set.add(id)
+    for (const c of childrenOf.get(id) || []) addDesc(c, set)
+  }
+
+  return goals
+    .filter(g => g.targetNodeIds.length)
+    .map(g => {
+      const keep = new Set()
+      for (const tid of g.targetNodeIds) {
+        if (byId.has(tid)) addDesc(tid, keep)
+      }
+      const q = [...keep]
+      while (q.length) {
+        const cur = q.pop()
+        for (const pid of prereqsOf.get(cur) || []) {
+          if (!keep.has(pid)) {
+            addDesc(pid, keep)
+            q.push(pid)
+          }
+        }
+      }
+      for (const id of [...keep]) {
+        let cur = byId.get(id)
+        while (cur && cur.parentId) {
+          keep.add(cur.parentId)
+          cur = byId.get(cur.parentId)
+        }
+      }
+      const hiddenIds = nodes.filter(n => !keep.has(n.id)).map(n => n.id)
+      return {
+        id: g.id.replace(/^goal_/, 'vp_'),
+        name: g.name,
+        hiddenIds,
+        positions: null,
+      }
+    })
 }
 
 export function migrateLegacyGraph(legacy) {
@@ -142,7 +259,6 @@ export function migrateLegacyGraph(legacy) {
       level: 0,
       note: '从初版 MyMind 备份自动迁移',
       links: [],
-      sessions: [],
     },
   ]
 
@@ -162,7 +278,6 @@ export function migrateLegacyGraph(legacy) {
         level: [0, 1, 2].includes(item.level) ? item.level : 0,
         note: typeof item.note === 'string' ? item.note : '',
         links: [],
-        sessions: [],
       })
     })
   })
@@ -205,9 +320,8 @@ export function createStore(initialGraph, spaces = [], activeSpaceId = 'stem') {
     themePreset: activeSpace.theme || 'stem',
     graph: normalizeGraph(initialGraph),
     selectedId: null,
-    selectedSessionId: null,
-    activeGoalId: null,
     theme: localStorage.getItem('mymind_theme') || 'light',
+    layoutSettings: loadCachedLayoutSettings(),
     // 派生索引
     byId: new Map(),
     childrenOf: new Map(),
@@ -220,6 +334,8 @@ export function createStore(initialGraph, spaces = [], activeSpaceId = 'stem') {
     effectiveStateOf: new Map(),
     litOf: new Map(),
     worldPosOf: new Map(),
+    hiddenSet: new Set(),
+    visibleSet: new Set(),
   }
   rebuildIndex(store)
   return store
@@ -228,8 +344,6 @@ export function createStore(initialGraph, spaces = [], activeSpaceId = 'stem') {
 export function applyGraphToStore(store, rawGraph) {
   store.graph = normalizeGraph(rawGraph)
   store.selectedId = null
-  store.selectedSessionId = null
-  store.activeGoalId = null
   rebuildIndex(store)
 }
 
@@ -276,11 +390,12 @@ export function rebuildIndex(store) {
   }
 
   // 节点是否可视为“已掌握”
-  const isNodeMastered = id => {
+  const allLeavesMastered = id => {
     const children = store.childrenOf.get(id) || []
     if (!children.length) return store.byId.get(id)?.level === 2
-    return children.every(c => isNodeMastered(c.id))
+    return children.every(c => allLeavesMastered(c.id))
   }
+  const isNodeMastered = id => store.byId.get(id)?.level === 2 || allLeavesMastered(id)
 
   // 派生状态与明暗度（学过点亮，没学过暗一点、透明一点）
   store.statsOf = new Map()
@@ -320,7 +435,6 @@ export function rebuildIndex(store) {
         learning: state === 'learning' ? 1 : 0,
         unlocked: state === 'unlocked' ? 1 : 0,
         ratio: state === 'mastered' ? 1 : 0,
-        totalSessions: node.sessions.length,
       }
       store.statsOf.set(id, stat)
       return stat
@@ -330,20 +444,18 @@ export function rebuildIndex(store) {
     let mastered = 0
     let learning = 0
     let unlocked = 0
-    let totalSessions = node.sessions.length
     for (const c of children) {
       const cs = computeStats(c.id)
       total += cs.total
       mastered += cs.mastered
       learning += cs.learning
       unlocked += cs.unlocked
-      totalSessions += cs.totalSessions
     }
     const ratio = total ? mastered / total : 0
     const weighted = total ? (mastered + 0.55 * learning + 0.18 * unlocked) / total : 0
     const lit = 0.66 + 0.34 * Math.min(1, weighted)
     const state =
-      mastered === total && total > 0
+      node.level === 2 || (mastered === total && total > 0)
         ? 'mastered'
         : learning > 0 || mastered > 0
           ? 'learning'
@@ -351,13 +463,121 @@ export function rebuildIndex(store) {
             ? 'unlocked'
             : 'locked'
     store.effectiveStateOf.set(id, state)
-    store.litOf.set(id, lit)
-    const stat = { isContainer: true, total, mastered, learning, unlocked, ratio, totalSessions }
+    store.litOf.set(id, node.level === 2 ? 1 : lit)
+    const stat = { isContainer: true, total, mastered, learning, unlocked, ratio }
     store.statsOf.set(id, stat)
     return stat
   }
 
   for (const n of nodes) computeStats(n.id)
+
+  // 可见性派生集合：叶子未隐藏即显示；容器未隐藏且至少有一个可见子节点时显示
+  const rawHidden = Array.isArray(store.graph.hiddenNodeIds) ? store.graph.hiddenNodeIds : []
+  store.hiddenSet = new Set(rawHidden.filter(id => store.byId.has(id)))
+  store.graph.hiddenNodeIds = [...store.hiddenSet]
+  store.visibleSet = new Set()
+
+  function computeVisible(id) {
+    if (store.hiddenSet.has(id)) return false
+    const children = store.childrenOf.get(id) || []
+    if (!children.length) {
+      store.visibleSet.add(id)
+      return true
+    }
+    let anyChildVisible = false
+    for (const c of children) {
+      if (computeVisible(c.id)) anyChildVisible = true
+    }
+    if (anyChildVisible) {
+      store.visibleSet.add(id)
+      return true
+    }
+    return false
+  }
+  for (const root of store.childrenOf.get(null) || []) {
+    computeVisible(root.id)
+  }
+}
+
+export function isNodeVisible(store, id) {
+  return store.visibleSet ? store.visibleSet.has(id) : true
+}
+
+export function getNodeCheckState(store, id) {
+  const children = store.childrenOf.get(id) || []
+  if (!children.length) {
+    return store.visibleSet.has(id) ? 'checked' : 'unchecked'
+  }
+  let checkedCount = 0
+  let indeterminateCount = 0
+  for (const c of children) {
+    const st = getNodeCheckState(store, c.id)
+    if (st === 'checked') checkedCount++
+    else if (st === 'indeterminate') indeterminateCount++
+  }
+  if (checkedCount === children.length) return 'checked'
+  if (checkedCount === 0 && indeterminateCount === 0) return 'unchecked'
+  return 'indeterminate'
+}
+
+export function setNodeVisibility(store, nodeId, visible) {
+  const hidden = new Set(store.graph.hiddenNodeIds || [])
+  const subtree = getDescendantIds(store, nodeId, true)
+  if (visible) {
+    for (const id of subtree) hidden.delete(id)
+    // 显示子节点时同步确保所有祖先容器不被隐藏
+    for (const anc of getAncestors(store, nodeId)) hidden.delete(anc.id)
+  } else {
+    for (const id of subtree) hidden.add(id)
+    // 若祖先容器下所有子节点均已隐藏，自动将其同步加入 hidden
+    let cur = store.byId.get(nodeId)?.parentId || null
+    while (cur) {
+      const kids = store.childrenOf.get(cur) || []
+      if (kids.length && kids.every(k => hidden.has(k.id))) {
+        hidden.add(cur)
+        cur = store.byId.get(cur)?.parentId || null
+      } else {
+        break
+      }
+    }
+  }
+  store.graph.hiddenNodeIds = [...hidden]
+  store.graph.activePresetId = null
+  rebuildIndex(store)
+}
+
+export function setHiddenNodeIds(store, hiddenIds, activePresetId = null) {
+  store.graph.hiddenNodeIds = [...new Set((hiddenIds || []).filter(id => store.byId.has(id)))]
+  store.graph.activePresetId = activePresetId
+  rebuildIndex(store)
+}
+
+export function capturePositions(store) {
+  const out = {}
+  for (const n of store.graph.nodes) {
+    out[n.id] = {
+      x: Math.round(n.x * 10) / 10,
+      y: Math.round(n.y * 10) / 10,
+      radius: Math.round(n.radius * 10) / 10,
+    }
+  }
+  return out
+}
+
+export function applyPositions(store, positions) {
+  if (!positions || typeof positions !== 'object') return false
+  let applied = false
+  for (const n of store.graph.nodes) {
+    const pos = positions[n.id]
+    if (!pos) continue
+    if (Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+      n.x = pos.x
+      n.y = pos.y
+      if (Number.isFinite(pos.radius) && pos.radius > 8) n.radius = pos.radius
+      applied = true
+    }
+  }
+  return applied
 }
 
 export function getAncestors(store, nodeId) {
@@ -440,29 +660,16 @@ export function getGoalAnalysis(store, goalId) {
   if (!goal) return null
 
   const coreNodes = new Set()
-  // 展开目标节点及其子孙
-  for (const tid of goal.targetNodeIds) {
-    if (!store.byId.has(tid)) continue
-    for (const id of getDescendantIds(store, tid, true)) coreNodes.add(id)
-  }
-
-  // 沿 prereq 边反向收集完整前置闭包
-  const queue = [...coreNodes]
-  while (queue.length) {
-    const cur = queue.pop()
-    for (const pid of store.prereqsOf.get(cur) || []) {
-      if (!coreNodes.has(pid)) {
-        coreNodes.add(pid)
-        queue.push(pid)
-      }
-      // 如果先修是容器，展开其子孙
-      for (const did of getDescendantIds(store, pid, false)) {
-        if (!coreNodes.has(did)) {
-          coreNodes.add(did)
-          queue.push(did)
-        }
-      }
-    }
+  // 保留已学概念对原主线的贡献。细分点可以作为独立目标。
+  const leafIds = []
+  const queue = [...goal.targetNodeIds]
+  for (const id of queue) {
+    if (coreNodes.has(id) || !store.byId.has(id)) continue
+    coreNodes.add(id)
+    queue.push(...(store.prereqsOf.get(id) || []))
+    const kids = store.childrenOf.get(id) || []
+    if (!kids.length || store.byId.get(id).level === 2) leafIds.push(id)
+    else queue.push(...kids.map(c => c.id))
   }
 
   // 同时纳入祖先容器以便画布聚焦高亮
@@ -471,8 +678,6 @@ export function getGoalAnalysis(store, goalId) {
     for (const anc of getAncestors(store, id)) focusIds.add(anc.id)
   }
 
-  // 统计叶节点进度与推荐下一步
-  const leafIds = [...coreNodes].filter(id => !(store.childrenOf.get(id)?.length))
   const mastered = leafIds.filter(id => store.effectiveStateOf.get(id) === 'mastered').length
   const nextSteps = leafIds
     .filter(id => {
@@ -502,9 +707,22 @@ export function removeNodeAndSubtree(store, nodeId) {
   for (const g of store.graph.goals) {
     g.targetNodeIds = g.targetNodeIds.filter(id => !toDelete.has(id))
   }
+  if (Array.isArray(store.graph.hiddenNodeIds)) {
+    store.graph.hiddenNodeIds = store.graph.hiddenNodeIds.filter(id => !toDelete.has(id))
+  }
+  if (Array.isArray(store.graph.viewPresets)) {
+    for (const p of store.graph.viewPresets) {
+      p.hiddenIds = (p.hiddenIds || []).filter(id => !toDelete.has(id))
+      if (p.positions) {
+        for (const id of toDelete) delete p.positions[id]
+      }
+    }
+  }
+  if (store.graph.fullLayoutBackup) {
+    for (const id of toDelete) delete store.graph.fullLayoutBackup[id]
+  }
   if (store.selectedId && toDelete.has(store.selectedId)) {
     store.selectedId = null
-    store.selectedSessionId = null
   }
   rebuildIndex(store)
 }

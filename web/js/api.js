@@ -9,6 +9,8 @@ const DEFAULT_OFFLINE_SPACES = [
 ]
 
 let localMode = false
+const revisions = new Map()
+let lastSave = Promise.resolve()
 let saveTimer = null
 let pendingSaveTask = null
 let pendingListeners = []
@@ -27,8 +29,8 @@ function emitStatus(status, message = '') {
 
 async function requestJson(url, options = {}) {
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
+    headers: { 'Content-Type': 'application/json', ...options.headers },
   })
   const text = await res.text()
   let payload = {}
@@ -40,6 +42,8 @@ async function requestJson(url, options = {}) {
   if (!res.ok) {
     throw new Error(payload.error || `请求失败 (${res.status})`)
   }
+  const etag = res.headers.get('ETag')
+  if (etag) revisions.set(url, etag)
   return payload
 }
 
@@ -85,12 +89,12 @@ export function scheduleSaveGraph(spaceId, getSnapshot, delayMs = 260) {
   saveTimer = setTimeout(() => {
     const task = pendingSaveTask
     pendingSaveTask = null
-    if (task) void saveGraphNow(task.spaceId, task.getSnapshot())
+    if (task) saveGraphNow(task.spaceId, task.getSnapshot()).catch(() => {})
   }, delayMs)
 }
 
 export async function flushPendingSave() {
-  if (!pendingSaveTask) return
+  if (!pendingSaveTask) return lastSave
   clearTimeout(saveTimer)
   const task = pendingSaveTask
   pendingSaveTask = null
@@ -111,11 +115,17 @@ export async function saveGraphNow(spaceId, graph) {
       throw err
     }
   }
+  // 顺序写入，下一份快照使用上一次保存返回的版本。
+  const url = `/api/spaces/${encodeURIComponent(spaceId)}/graph`
+  const body = JSON.stringify(graph)
+  const save = () => requestJson(url, {
+    method: 'PUT',
+    headers: revisions.has(url) ? { 'If-Match': revisions.get(url) } : {},
+    body,
+  })
+  lastSave = lastSave.then(save, save)
   try {
-    const res = await requestJson(`/api/spaces/${encodeURIComponent(spaceId)}/graph`, {
-      method: 'PUT',
-      body: JSON.stringify(graph),
-    })
+    const res = await lastSave
     emitStatus('saved', `已保存 ${res.savedAt || ''}`.trim())
     return res
   } catch (err) {
@@ -173,71 +183,9 @@ export async function loadSettings() {
 }
 
 export async function saveSettings(settings) {
-  if (!localMode) throw new Error('仅在使用本地服务时可保存 AI 设置')
+  if (!localMode) throw new Error('仅在使用本地服务时可保存设置')
   return await requestJson('/api/settings', {
     method: 'PUT',
     body: JSON.stringify(settings),
-  })
-}
-
-export async function fetchAntigravitySessions() {
-  if (!localMode) return { sessions: [], projects: [], cliWarning: '当前为纯静态模式，请运行 python server.py 启用本地会话读取' }
-  return await requestJson('/api/ai/antigravity/sessions')
-}
-
-export async function previewAntigravitySession(sessionId) {
-  if (!localMode) return { sessionId, found: false, messages: [], artifacts: [] }
-  return await requestJson(`/api/ai/antigravity/sessions/${encodeURIComponent(sessionId)}/preview`)
-}
-
-export async function openAntigravitySession({ sessionId, project, mode }) {
-  if (!localMode) throw new Error('纯静态模式无法唤起本地 Antigravity，请通过 python server.py 启动')
-  return await requestJson('/api/ai/antigravity/open', {
-    method: 'POST',
-    body: JSON.stringify({ sessionId, project, mode }),
-  })
-}
-
-export async function searchGemini(space, q) {
-  if (!localMode) return []
-  return requestJson('/api/ai/gemini/sessions?' + new URLSearchParams({ space, q }))
-}
-
-export async function readGeminiShare(url) {
-  if (!localMode) throw Error('读取 Gemini 分享页需要本地服务。')
-  return requestJson('/api/ai/gemini/share', { method: 'POST', body: JSON.stringify({ url }) })
-}
-
-export async function previewGeminiSession(id) {
-  if (!localMode || !id.startsWith('gemini:share:')) return { messages: [] }
-  return requestJson('/api/ai/gemini/sessions/' + encodeURIComponent(id) + '/preview')
-}
-
-export async function fetchChatGptSessions(params) {
-  if (!localMode) return { projects: [], sessions: [], total: 0, exportWarning: '请运行 python server.py 启用本地检索。' }
-  return requestJson('/api/ai/chatgpt/sessions?' + new URLSearchParams(params))
-}
-
-export async function readChatGptShare(url) {
-  if (!localMode) throw Error('读取分享页需要启动本地服务。')
-  return requestJson('/api/ai/chatgpt/share', { method: 'POST', body: JSON.stringify({ url }) })
-}
-
-export async function previewChatGptSession(sessionId) {
-  if (!localMode) return { sessionId, found: false, messages: [] }
-  return await requestJson(`/api/ai/chatgpt/sessions/${encodeURIComponent(sessionId)}/preview`)
-}
-
-export async function openChatGptSession({ url, openDesktop }) {
-  if (!localMode) {
-    if (url) {
-      window.open(url, '_blank', 'noopener,noreferrer')
-      return { ok: true, message: '已在新标签页打开会话' }
-    }
-    throw new Error('纯静态模式需要提供会话链接')
-  }
-  return await requestJson('/api/ai/chatgpt/open', {
-    method: 'POST',
-    body: JSON.stringify({ url, openDesktop }),
   })
 }

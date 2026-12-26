@@ -3,19 +3,36 @@
 import {
   flushPendingSave,
   initSpaces,
+  loadSettings,
   loadSpaceGraph,
   onSaveStatus,
-  openAntigravitySession,
-  openChatGptSession,
   saveGraphNow,
   scheduleSaveGraph,
 } from './api.js'
 import { cancelCameraMotion, createCamera, fitBounds, flyTo, screenToWorld, stepCamera, zoomAtScreenPoint } from './camera.js'
-import { arrangeContainer, getActiveLevelIndex, getBreadcrumbPath, getGraphBounds, getLevelZoomTargets, recenterAll, recenterAncestors, syncLayout } from './layout.js'
+import {
+  arrangeContainer,
+  autoLayoutGraph,
+  getActiveLevelIndex,
+  getBreadcrumbPath,
+  getGraphBounds,
+  getLayoutPresetName,
+  getLevelZoomTargets,
+  recenterAll,
+  recenterAncestors,
+  syncLayout,
+} from './layout.js'
 import { hitTestScene, renderMainCanvas, renderMinimap } from './renderer.js'
-import { applyGraphToStore, canSetParent, createStore, normalizeGraph, rebuildIndex, validateGraphClient } from './state.js'
+import {
+  applyGraphToStore,
+  canSetParent,
+  createStore,
+  normalizeGraph,
+  normalizeLayoutSettings,
+  rebuildIndex,
+  validateGraphClient,
+} from './state.js'
 import { createTreeView } from './tree-view.js'
-import { geminiLink } from './gemini.js'
 import { createUI, showToast } from './ui-panel.js'
 
 const $ = id => document.getElementById(id)
@@ -42,7 +59,6 @@ async function boot() {
   let rafId = null
   let needsDraw = true
   let hoveredNodeId = null
-  let hoveredSessionKey = null
   let levelTargets = []
 
   // 保存状态柔和反馈
@@ -123,10 +139,6 @@ async function boot() {
     switchingSpace = true
     try {
       await flushPendingSave()
-      // 保存当前分区的最新视口
-      if (store.spaces.some(s => s.id === store.activeSpaceId)) {
-        await saveGraphNow(store.activeSpaceId, snapshotGraph()).catch(() => {})
-      }
       const nextRaw = await loadSpaceGraph(target.id)
       store.activeSpaceId = target.id
       localStorage.setItem('mymind_active_space', target.id)
@@ -134,7 +146,6 @@ async function boot() {
       recenterAll(store)
       applyPreset(target.theme)
       hoveredNodeId = null
-      hoveredSessionKey = null
       cancelCameraMotion(cam)
       ui.renderSpaceRail()
       ui.renderGoalControls()
@@ -215,6 +226,14 @@ async function boot() {
     showToast(`已局部整理「${name}」内部排布`)
   }
 
+  function autoLayoutAll(customSettings = null) {
+    const activeCfg = customSettings || store.layoutSettings
+    autoLayoutGraph(store, activeCfg)
+    persistGraph()
+    fitAll(true)
+    showToast(`已按「${getLayoutPresetName(activeCfg?.preset)}」完成一键自动排版`)
+  }
+
   function toggleTheme() {
     store.theme = store.theme === 'dark' ? 'light' : 'dark'
     localStorage.setItem('mymind_theme', store.theme)
@@ -241,22 +260,28 @@ async function boot() {
     flyToLevel,
     fitAll,
     arrangeCurrentLevel,
+    autoLayoutAll,
     toggleTheme,
     exportJson,
     switchSpace,
     applyPreset,
   })
 
+  // 启动时从本地服务同步排版预设配置
+  void loadSettings()
+    .then(cfg => {
+      if (!cfg?.layout) return
+      store.layoutSettings = normalizeLayoutSettings(cfg.layout)
+      localStorage.setItem('mymind_layout_settings', JSON.stringify(store.layoutSettings))
+      ui.updateLayoutMenuBadge()
+      recenterAll(store)
+      requestDraw()
+    })
+    .catch(() => {})
+
   const treeView = createTreeView(treeContainer, {
     onSelectNode(nodeId) {
       store.selectedId = nodeId
-      store.selectedSessionId = null
-      ui.renderInspector()
-      treeView.render(store)
-    },
-    onSelectSession(nodeId, sessionId) {
-      store.selectedId = nodeId
-      store.selectedSessionId = sessionId
       ui.renderInspector()
       treeView.render(store)
     },
@@ -271,7 +296,6 @@ async function boot() {
     },
     onLocateInMap(nodeId) {
       store.selectedId = nodeId
-      store.selectedSessionId = null
       ui.renderInspector()
       setViewMode('map')
       flyToNode(nodeId, true)
@@ -281,6 +305,9 @@ async function boot() {
     },
     onNewRoot() {
       ui.openNodeDialog(null, null)
+    },
+    onShowAll() {
+      ui.restoreAllVisible(true)
     },
     getContainerIds() {
       return store.graph.nodes
@@ -329,7 +356,6 @@ async function boot() {
       needsDraw = false
       lastScene = renderMainCanvas(canvas, store, cam, {
         hoveredNodeId,
-        hoveredSessionKey,
         draggingNodeId: drag && drag.mode === 'node' && drag.moved ? drag.node.id : null,
       })
       if (!$('minimap-box').classList.contains('collapsed')) {
@@ -345,7 +371,7 @@ async function boot() {
     }
   }
 
-  // ---- 画布指针交互（拖拽平移、惯性、节点自由拖拽、Alt 拖入换父级、点击 Session） ----
+  // ---- 画布指针交互（拖拽平移、惯性、节点自由拖拽、Alt 拖入换父级） ----
   let drag = null
   let spaceDown = false
   let lastClickTime = 0
@@ -379,18 +405,6 @@ async function boot() {
       return
     }
 
-    if (hit && hit.type === 'session') {
-      drag = {
-        mode: 'session',
-        node: hit.node,
-        session: hit.session,
-        startX: pt.x,
-        startY: pt.y,
-        moved: false,
-      }
-      return
-    }
-
     drag = {
       mode: 'pan',
       startX: pt.x,
@@ -410,11 +424,9 @@ async function boot() {
     if (!drag) {
       const hit = spaceDown ? null : hitTestScene(lastScene, pt.x, pt.y)
       const nextHovNode = hit && hit.type === 'node' ? hit.node.id : null
-      const nextHovSess = hit && hit.type === 'session' ? hit.key : null
       canvas.classList.toggle('pointer', Boolean(hit))
-      if (nextHovNode !== hoveredNodeId || nextHovSess !== hoveredSessionKey) {
+      if (nextHovNode !== hoveredNodeId) {
         hoveredNodeId = nextHovNode
-        hoveredSessionKey = nextHovSess
         requestDraw()
       }
       return
@@ -471,39 +483,10 @@ async function boot() {
         requestDraw()
       } else {
         // 单击空白画布：收起右侧浮卡，回归 100% 纯净视野
-        if (store.selectedId || store.selectedSessionId) {
+        if (store.selectedId) {
           store.selectedId = null
-          store.selectedSessionId = null
           ui.renderInspector()
           requestDraw()
-        }
-      }
-      return
-    }
-
-    if (cur.mode === 'session') {
-      const key = `s:${cur.node.id}:${cur.session.id}`
-      const isDouble = lastClickTarget === key && now - lastClickTime < 340
-      lastClickTarget = key
-      lastClickTime = now
-
-      store.selectedId = cur.node.id
-      store.selectedSessionId = cur.session.id
-      ui.renderInspector()
-      requestDraw()
-
-      if (isDouble) {
-        if (cur.session.provider === 'gemini') {
-          const link = geminiLink(cur.session.url)
-          if (link) window.open(link.url, '_blank', 'noopener,noreferrer')
-        } else if (cur.session.provider === 'antigravity') {
-          void openAntigravitySession({ sessionId: cur.session.sessionId, project: cur.session.project })
-            .then(r => showToast(r.message))
-            .catch(err => showToast(err.message))
-        } else {
-          void openChatGptSession({ url: cur.session.url, openDesktop: !cur.session.url })
-            .then(r => showToast(r.message))
-            .catch(err => showToast(err.message))
         }
       }
       return
@@ -555,7 +538,6 @@ async function boot() {
       lastClickTime = now
 
       store.selectedId = cur.node.id
-      store.selectedSessionId = null
       ui.renderInspector()
       requestDraw()
 
@@ -621,17 +603,9 @@ async function boot() {
     }
     if (e.key === 'Escape') {
       if (document.querySelector('dialog[open]')) return
-      if (store.selectedSessionId) {
-        store.selectedSessionId = null
-        ui.renderInspector()
-        requestDraw()
-      } else if (store.selectedId) {
+      if (store.selectedId) {
         store.selectedId = null
         ui.renderInspector()
-        requestDraw()
-      } else if (store.activeGoalId) {
-        store.activeGoalId = null
-        ui.renderGoalControls()
         requestDraw()
       }
       return

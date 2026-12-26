@@ -29,15 +29,17 @@
         <button type="button" data-view="tree" title="精美目录树视图 (T)">树状</button>
       </div>
       <span class="divider"></span>
-      <button id="btn-search" class="pill-btn muted-btn" title="快速搜索节点或讲解 (Ctrl+K)">
+      <button id="btn-search" class="pill-btn muted-btn" title="快速搜索节点 (Ctrl+K)">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
         <span>搜索</span>
         <kbd>Ctrl K</kbd>
       </button>
       <span class="divider"></span>
-      <select id="goal-select" class="pill-select" aria-label="切换视角或学习主线"></select>
-      <button id="btn-goal-next" class="pill-btn accent-btn" hidden title="飞往当前主线的下一步可学节点"></button>
-      <button id="btn-goal-clear" class="icon-btn" hidden title="退出主线聚焦">×</button>
+      <button id="btn-view-filter" type="button" class="pill-btn view-filter-btn" title="显示/隐藏板块与预设布局">
+        <span id="view-filter-label">全部图谱</span>
+        <span class="vf-caret">▾</span>
+      </button>
+      <button id="btn-goal-clear" class="icon-btn" hidden title="恢复全部图谱">×</button>
     </div>
     <nav id="breadcrumbs" class="pill-bar crumbs" aria-label="当前位置层级" hidden></nav>
   </div>
@@ -49,13 +51,13 @@
       <button id="btn-menu" class="pill-icon-btn" aria-label="更多操作" title="更多操作">⋯</button>
       <div id="menu-popover" class="popover" hidden>
         <button data-action="new-root">新建顶层板块</button>
+        <button data-action="auto-layout"><span>一键自动排版</span><span id="menu-layout-badge" class="menu-badge">层级阶梯</span></button>
         <button data-action="arrange-current">局部整理当前层级</button>
         <button data-action="fit-all">适应全图 <kbd>0</kbd></button>
-        <button data-action="manage-goals">管理学习主线</button>
         <button data-action="manage-spaces">管理分区与主题</button>
         <hr>
         <button data-action="toggle-theme" id="menu-theme-btn">切换深色模式</button>
-        <button data-action="ai-settings">本地 AI 设置</button>
+        <button data-action="open-settings">排版设置</button>
         <hr>
         <button data-action="import-json">导入 JSON 备份</button>
         <button data-action="export-json">导出 JSON 备份</button>
@@ -76,7 +78,7 @@
     </div>
   </div>
 
-  <!-- 右侧按需浮卡：平时完全隐藏，点击节点或下方 Session 胶囊才轻柔滑出 -->
+  <!-- 右侧按需浮卡：平时完全隐藏，点击节点才轻柔滑出 -->
   <aside id="inspector" class="inspector" hidden>
     <div id="inspector-node" class="inspector-view">
       <div class="inspector-head">
@@ -121,15 +123,6 @@
           <div id="color-swatches" class="swatches"></div>
         </section>
 
-        <!-- 附着在节点最下方的 AI 讲解 Session -->
-        <section class="block">
-          <div class="block-head">
-            <span class="label">附着 AI 讲解 Session</span>
-            <button id="btn-bind-session" class="text-btn">+ 绑定讲解</button>
-          </div>
-          <div id="node-sessions" class="session-list"></div>
-        </section>
-
         <!-- 先修与弱关联 -->
         <section class="block">
           <div class="block-head"><span class="label">先修依赖</span></div>
@@ -159,43 +152,12 @@
         </section>
       </div>
     </div>
-
-    <!-- 附着讲解 Session 速览视图 -->
-    <div id="inspector-session" class="inspector-view" hidden>
-      <div class="inspector-head">
-        <button id="btn-back-to-node" class="ghost-btn">← 返回节点</button>
-        <button id="btn-close-session" class="icon-btn" aria-label="关闭面板">×</button>
-      </div>
-      <div class="inspector-body">
-        <div class="session-meta-head">
-          <span id="pv-provider" class="provider-tag"></span>
-          <span id="pv-time" class="mono"></span>
-        </div>
-        <h2 id="pv-title" class="pv-title"></h2>
-        <div id="pv-project" class="sub-hint"></div>
-
-        <div id="pv-actions" class="row-actions pv-actions"></div>
-
-        <section class="block">
-          <div class="block-head"><span class="label">讲解要点备注</span></div>
-          <textarea id="pv-summary" rows="2" placeholder="用一两句话记下这段 AI 讲解的核心收获…"></textarea>
-        </section>
-
-        <section class="block">
-          <div class="block-head">
-            <span class="label">本地讲解记录速览</span>
-            <span id="pv-msg-count" class="mono"></span>
-          </div>
-          <div id="pv-transcript" class="transcript-box"></div>
-        </section>
-      </div>
-    </div>
   </aside>
 
   <!-- 快速搜索面板 (Ctrl+K) -->
   <dialog id="search-dialog" class="modal modal-search">
     <div class="search-head">
-      <input id="search-input" type="search" placeholder="搜索知识点、板块或已绑定的 AI 讲解…" autocomplete="off">
+      <input id="search-input" type="search" placeholder="搜索知识点或板块…" autocomplete="off">
       <button type="button" class="icon-btn search-close-btn" data-close aria-label="关闭搜索" title="关闭 (Esc)">×</button>
     </div>
     <div id="search-results" class="search-results"></div>
@@ -235,115 +197,6 @@
     </form>
   </dialog>
 
-  <!-- 节点内绑定 AI 讲解 Session 弹窗 -->
-  <dialog id="session-dialog" class="modal modal-wide">
-    <div class="modal-head">
-      <h3 id="session-dialog-title">绑定 AI 讲解 Session</h3>
-      <button type="button" class="icon-btn" data-close>×</button>
-    </div>
-    <div class="tabs">
-      <button type="button" class="tab" data-tab="antigravity">Antigravity 本地会话</button>
-      <button type="button" class="tab active" data-tab="chatgpt">ChatGPT 分享链接</button>
-      <button type="button" class="tab" data-tab="gemini">Gemini</button>
-    </div>
-
-    <div id="tab-antigravity" class="tab-pane">
-      <div class="row-inline">
-        <input id="ag-search" type="search" placeholder="搜索本机 Antigravity 会话标题或 ID…">
-        <select id="ag-project" aria-label="选择项目"></select>
-      </div>
-      <p id="ag-hint" class="sub-hint"></p>
-      <div id="ag-session-list" class="picker-list"></div>
-      <div class="manual-row">
-        <input id="ag-custom-title" type="text" placeholder="自定义展示标题（可选，默认取会话原名）">
-      </div>
-    </div>
-
-    <div id="tab-chatgpt" class="tab-pane" hidden>
-      <div class="block-head gpt-selection">
-        <span id="gpt-selection">在 ChatGPT 中点「分享 → 复制链接」</span>
-        <button type="button" class="text-btn" id="gpt-clear">清空选择</button>
-      </div>
-      <div class="row-inline">
-        <input id="gpt-url" type="url" aria-label="ChatGPT 分享链接、对话或项目网址" placeholder="https://chatgpt.com/share/…">
-        <button type="button" class="subtle-btn" id="gpt-read" hidden>读取并缓存</button>
-      </div>
-      <div id="gpt-share-status" class="sub-hint" role="status" hidden></div>
-      <div class="row-inline">
-        <input id="gpt-title" type="text" placeholder="讲解标题（可选）" aria-label="展示标题">
-        <textarea id="gpt-summary" rows="1" placeholder="粘贴摘录或写下要点（可选）" aria-label="要点摘要"></textarea>
-      </div>
-      <hr>
-      <div class="block-head">
-        <span class="label">已有项目与对话</span>
-        <button type="button" class="text-btn" id="gpt-settings">配置项目与导出包</button>
-      </div>
-      <p class="sub-hint" id="gpt-hint" role="status"></p>
-      <div class="gpt-browser">
-        <div>
-          <input id="gpt-project-search" type="search" placeholder="搜索项目…" aria-label="搜索项目名称或 ID">
-          <div id="gpt-projects" class="picker-list"></div>
-        </div>
-        <div>
-          <input id="gpt-export-search" type="search" placeholder="对话标题、正文或 ID…" aria-label="检索对话">
-          <div id="gpt-export-list" class="picker-list"></div>
-        </div>
-      </div>
-    </div>
-
-    <div id="tab-gemini" class="tab-pane" hidden>
-      <label class="field">
-        <span>在 Gemini 中分享对话，复制链接</span>
-        <input id="gem-url" type="url" placeholder="https://share.gemini.google/…" autocomplete="off">
-      </label>
-      <div class="row-inline">
-        <button type="button" id="gem-read" class="subtle-btn" disabled>读取并缓存</button>
-        <span id="gem-status" class="sub-hint" role="status"></span>
-      </div>
-      <label class="field">
-        <span>讲解标题</span>
-        <input id="gem-title" type="text" placeholder="选填，可从分享页读取">
-      </label>
-      <label class="field">
-        <span>摘录与笔记</span>
-        <textarea id="gem-summary" rows="2" placeholder="记下这段讲解对你的帮助（可选）"></textarea>
-      </label>
-      <input id="gem-search" type="search" aria-label="搜索本分区 Gemini 对话" placeholder="搜索本分区的 Gemini 对话、摘录与缓存正文…">
-      <div id="gem-list" class="picker-list"></div>
-    </div>
-
-    <p id="sf-error" class="form-error" role="alert"></p>
-    <div class="modal-actions">
-      <button type="button" class="ghost-btn" data-close>取消</button>
-      <button type="button" id="sf-confirm" class="primary-btn">绑定到节点</button>
-    </div>
-  </dialog>
-
-  <!-- 学习主线管理弹窗 -->
-  <dialog id="goals-dialog" class="modal">
-    <div class="modal-head">
-      <h3>管理学习主线</h3>
-      <button type="button" class="icon-btn" data-close>×</button>
-    </div>
-    <div id="goals-list" class="goals-list"></div>
-    <hr>
-    <form id="goal-form">
-      <label class="field">
-        <span>新建主线名称</span>
-        <input id="gf-name" type="text" required maxlength="60" placeholder="例如：手写迷你分布式训练框架">
-      </label>
-      <div class="field">
-        <span>选择目标节点（可多选，含板块则覆盖其下全部节点）</span>
-        <div id="gf-targets" class="check-grid"></div>
-      </div>
-      <p id="gf-error" class="form-error" role="alert"></p>
-      <div class="modal-actions">
-        <button type="button" class="ghost-btn" data-close>关闭</button>
-        <button type="submit" class="primary-btn">添加主线</button>
-      </div>
-    </form>
-  </dialog>
-
   <!-- 分区与主题管理弹窗 -->
   <dialog id="spaces-dialog" class="modal modal-wide">
     <div class="modal-head">
@@ -370,7 +223,7 @@
       </div>
       <label class="sp-label-toggle sp-create-toggle">
         <input id="spf-show-label" type="checkbox">
-        <span>在左侧切换栏显示下方小字</span>
+        <span>在顶栏按钮旁显示分区名称</span>
       </label>
       <p id="spf-error" class="form-error" role="alert"></p>
       <div class="modal-actions">
@@ -380,46 +233,99 @@
     </form>
   </dialog>
 
-  <!-- 本地 AI 设置弹窗 -->
-  <dialog id="settings-dialog" class="modal">
+  <!-- 树状显隐筛选与预设布局弹窗 -->
+  <dialog id="visibility-dialog" class="modal modal-wide modal-visibility">
+    <div class="modal-head">
+      <h3>显示板块与预设布局</h3>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">×</button>
+    </div>
+
+    <section class="vf-section">
+      <div id="vf-presets" class="vf-preset-list"></div>
+      <form id="vf-preset-form" class="vf-preset-form" hidden>
+        <input id="vf-preset-name" type="text" maxlength="32" autocomplete="off" placeholder="输入新预设名称…">
+        <label class="vf-pos-check" title="勾选后将同时保存当前画布节点位置，切换回来时自动还原">
+          <input id="vf-save-positions" type="checkbox" checked>
+          <span>记住位置</span>
+        </label>
+        <button type="submit" class="primary-btn vf-save-btn">保存</button>
+        <button type="button" id="vf-preset-cancel" class="ghost-btn">取消</button>
+      </form>
+    </section>
+
+    <hr class="vf-divider">
+
+    <section class="vf-section">
+      <div class="vf-tree-toolbar">
+        <input id="vf-search" type="search" class="vf-search" placeholder="筛选板块或知识点…">
+        <div class="vf-quick-btns">
+          <button type="button" class="ghost-btn" data-vf-quick="all">全选</button>
+          <button type="button" class="ghost-btn" data-vf-quick="none">全不选</button>
+          <button type="button" class="ghost-btn" data-vf-quick="learned">仅已学</button>
+          <button type="button" class="ghost-btn" data-vf-quick="unlearned">仅未学</button>
+          <button type="button" class="ghost-btn" id="vf-toggle-expand">全部折叠</button>
+        </div>
+      </div>
+      <div id="vf-tree" class="vf-tree" role="tree" aria-label="节点显隐树"></div>
+    </section>
+
+    <div class="modal-actions vf-footer">
+      <span id="vf-summary" class="mono vf-summary"></span>
+      <button type="button" id="vf-fit-btn" class="ghost-btn">适应视野</button>
+      <button type="button" class="primary-btn" data-close>完成</button>
+    </div>
+  </dialog>
+
+  <!-- 自动排版设置弹窗 -->
+  <dialog id="settings-dialog" class="modal modal-wide">
     <form id="settings-form">
       <div class="modal-head">
-        <h3>本地 AI 工具设置</h3>
+        <h3>排版设置</h3>
         <button type="button" class="icon-btn" data-close>×</button>
       </div>
-      <div class="settings-group">
-        <div class="label">Antigravity</div>
-        <label class="field">
-          <span>默认项目名称（用于续聊）</span>
-          <input id="st-ag-project" type="text" placeholder="MyMind">
-        </label>
-        <label class="field">
-          <span>跳回方式</span>
-          <select id="st-ag-mode">
-            <option value="desktop">唤起 Antigravity 桌面端（并复制会话 ID）</option>
-            <option value="terminal">在新终端直接执行 agy --resume 续聊</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>本地数据目录</span>
-          <input id="st-ag-dir" type="text" placeholder="~/.gemini/antigravity">
-        </label>
+
+      <div id="st-pane-layout" class="settings-pane">
+        <div class="settings-group">
+          <div class="label">默认排版风格（右上角「一键自动排版」与局部整理生效）</div>
+          <div id="st-preset-grid" class="layout-preset-grid"></div>
+        </div>
+
+        <div class="settings-group">
+          <div class="label">顶层板块排布</div>
+          <div id="st-root-arrangement" class="segmented"></div>
+        </div>
+
+        <div class="settings-group">
+          <div class="slider-field">
+            <div class="block-head">
+              <span>节点间距疏密</span>
+              <span id="st-spacing-val" class="mono">1.05×</span>
+            </div>
+            <input id="st-layout-spacing" type="range" min="0.75" max="1.60" step="0.05" value="1.05">
+          </div>
+          <div class="slider-field">
+            <div class="block-head">
+              <span>容器内边距</span>
+              <span id="st-padding-val" class="mono">1.00×</span>
+            </div>
+            <input id="st-layout-padding" type="range" min="0.80" max="1.50" step="0.05" value="1.00">
+          </div>
+          <label class="sp-label-toggle">
+            <input id="st-preserve-order" type="checkbox" checked>
+            <span>同层尽量保持原有相对顺序（减少空间记忆变化）</span>
+          </label>
+          <label class="sp-label-toggle" style="margin-top:6px">
+            <input id="st-auto-layout-switch" type="checkbox">
+            <span>每次切换预设或勾选显隐后自动排版可见块</span>
+          </label>
+        </div>
       </div>
-      <div class="settings-group">
-        <div class="label">ChatGPT Desktop</div>
-        <label class="field">
-          <span>ChatGPT 导出包路径（ZIP、JSON 或解压目录）</span>
-          <small>在本机读取，不会实时同步。<a target="_blank" rel="noreferrer" href="https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data">如何导出 ChatGPT 数据 ↗</a></small>
-          <input id="st-gpt-export" type="text" placeholder="例如：D:\Exports\chatgpt.zip">
-        </label>
-        <label class="field">
-          <span>常用 ChatGPT Projects（每行：项目名 | 链接）</span>
-          <textarea id="st-gpt-projects" rows="3" placeholder="AI Study | https://chatgpt.com/g/g-p-…/project"></textarea>
-        </label>
-      </div>
+
       <p id="st-error" class="form-error" role="alert"></p>
       <div class="modal-actions">
+        <button type="button" id="st-layout-reset" class="ghost-btn" style="margin-right:auto">恢复默认</button>
         <button type="button" class="ghost-btn" data-close>取消</button>
+        <button type="button" id="st-save-and-apply" class="subtle-btn">保存并立即排版</button>
         <button type="submit" class="primary-btn">保存设置</button>
       </div>
     </form>

@@ -5,18 +5,7 @@
     "y": 37.5,
     "zoom": 0.875
   },
-  "goals": [
-    {
-      "id": "goal_visual_eye",
-      "name": "建立视觉与构图审美体系",
-      "color": null,
-      "targetNodeIds": [
-        "a_modern_art",
-        "a_cine_lang"
-      ],
-      "note": "从光影、色彩与构成出发，贯通绘画、平面与电影镜头语言"
-    }
-  ],
+  "goals": [],
   "nodes": [
     {
       "id": "a_visual",
@@ -28,8 +17,7 @@
       "color": null,
       "level": 0,
       "note": "造型、色彩、空间与艺术史流变",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_grammar",
@@ -41,8 +29,7 @@
       "color": null,
       "level": 0,
       "note": "",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_comp",
@@ -54,8 +41,7 @@
       "color": null,
       "level": 2,
       "note": "视觉动线、留白呼吸感与层次对比",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_color",
@@ -67,8 +53,7 @@
       "color": null,
       "level": 1,
       "note": "明度骨架、冷暖反差与低饱和克制配色",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_modern_art",
@@ -80,8 +65,7 @@
       "color": null,
       "level": 0,
       "note": "",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_impression",
@@ -93,8 +77,7 @@
       "color": null,
       "level": 2,
       "note": "从再现客观光色转向解构形式与多重视点",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_bauhaus",
@@ -106,8 +89,7 @@
       "color": null,
       "level": 0,
       "note": "形式追随功能、网格排版与工业美学",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_cinema",
@@ -119,8 +101,7 @@
       "color": null,
       "level": 0,
       "note": "时间雕塑、视听语言与戏剧结构",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_cine_lang",
@@ -132,8 +113,7 @@
       "color": null,
       "level": 0,
       "note": "",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_mise",
@@ -145,8 +125,7 @@
       "color": null,
       "level": 1,
       "note": "机位运动、空间关系与长镜头张力",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_montage",
@@ -158,8 +137,7 @@
       "color": null,
       "level": 0,
       "note": "库里肖夫效应、交叉剪辑与声音转场",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_drama",
@@ -171,8 +149,7 @@
       "color": null,
       "level": 0,
       "note": "",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_arc",
@@ -184,8 +161,7 @@
       "color": null,
       "level": 0,
       "note": "行动揭示性格、冲突递进与留白克制",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_music",
@@ -197,8 +173,7 @@
       "color": null,
       "level": 0,
       "note": "流动的建筑与凝固的音乐",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_harmony",
@@ -210,8 +185,7 @@
       "color": null,
       "level": 0,
       "note": "",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_chord",
@@ -223,8 +197,7 @@
       "color": null,
       "level": 2,
       "note": "主-下属-属功能进行与离调色彩",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_form",
@@ -236,8 +209,7 @@
       "color": null,
       "level": 0,
       "note": "主题呈示、展开、再现与声部织体",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_arch",
@@ -249,8 +221,7 @@
       "color": null,
       "level": 0,
       "note": "",
-      "links": [],
-      "sessions": []
+      "links": []
     },
     {
       "id": "a_light_space",
@@ -262,8 +233,7 @@
       "color": null,
       "level": 0,
       "note": "安藤忠雄清水混凝土、路易斯·康光之秩序",
-      "links": [],
-      "sessions": []
+      "links": []
     }
   ],
   "edges": [
@@ -322,6 +292,23 @@
       "to": "a_form",
       "type": "related",
       "label": "时间艺术的起承转合节奏"
+    }
+  ],
+  "viewPresets": [
+    {
+      "id": "vp_visual_eye",
+      "name": "建立视觉与构图审美体系",
+      "hiddenIds": [
+        "a_drama",
+        "a_arc",
+        "a_music",
+        "a_harmony",
+        "a_chord",
+        "a_form",
+        "a_arch",
+        "a_light_space"
+      ],
+      "positions": null
     }
   ]
 }
